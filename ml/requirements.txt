@@ -1,0 +1,15 @@
+pandas>=2.2
+pyarrow
+numpy
+scikit-learn
+lightgbm
+shap
+matplotlib
+folium
+streamlit
+streamlit-folium
+fastapi
+uvicorn
+requests
+holidays
+ortools

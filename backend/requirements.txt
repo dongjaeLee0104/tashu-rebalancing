@@ -1,0 +1,12 @@
+fastapi>=0.115
+uvicorn[standard]
+pandas>=2.2
+pyarrow
+numpy
+scipy
+python-dotenv
+lightgbm      # 실시간 모드 예측
+holidays      # 공휴일 (실시간 모드)
+# 테스트
+pytest
+httpx

@@ -1,0 +1,289 @@
+"""타슈 선제 재배치 추천 API.
+
+실행: uvicorn app.main:app --host 0.0.0.0 --port 8000
+문서: http://<주소>:8000/docs
+"""
+from contextlib import asynccontextmanager
+from typing import Literal
+
+import numpy as np
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from . import kma, live, schemas
+from .config import CORS_ORIGINS, DEFAULT_DATE, RISK_THRESHOLD
+from .data import WINDOWS, get_store, window_forecast
+from .rebalance import Params, make_plan, simulate, window_net
+from .report import monthly_report
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    get_store()  # 시작할 때 데이터를 미리 읽어 첫 요청이 느리지 않게
+    if live.available():
+        live.get_live()
+    yield
+
+
+app = FastAPI(title="타슈 선제 재배치 추천 API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_methods=["GET"],
+    allow_headers=["*"],
+)
+
+WindowId = Literal["am", "day", "pm", "all"]
+
+
+def parse_date(date: str) -> pd.Timestamp:
+    meta = get_store().meta["dates"]
+    try:
+        d = pd.Timestamp(date).normalize()
+    except ValueError:
+        raise HTTPException(400, f"날짜 형식이 잘못됐습니다: {date} (예: 2026-10-15)")
+    if not (pd.Timestamp(meta["min"]) <= d <= pd.Timestamp(meta["max"])):
+        raise HTTPException(404, f"{meta['min']} ~ {meta['max']} 사이 날짜만 조회할 수 있습니다")
+    return d
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.get("/api/meta", response_model=schemas.Meta)
+def meta() -> schemas.Meta:
+    m = get_store().meta
+    return schemas.Meta(
+        dates=schemas.DateRange(**m["dates"], default=DEFAULT_DATE),
+        windows=[schemas.Window(id=k, label=v[0], start=v[1], end=v[2]) for k, v in WINDOWS.items()],
+        model=schemas.ModelInfo(**{k: m["model"][k] for k in ("name", "trained_until", "test_period")}),
+        risk_threshold=RISK_THRESHOLD,
+    )
+
+
+@app.get("/api/stations", response_model=list[schemas.Station])
+def stations() -> list[schemas.Station]:
+    st = get_store().stations
+    return [
+        schemas.Station(id=r.st, name=r.name, lat=r.lat, lon=r.lon,
+                        gu=r.gu if isinstance(r.gu, str) else None,
+                        dong=r.dong if isinstance(r.dong, str) else None)
+        for r in st.itertuples()
+    ]
+
+
+@app.get("/api/forecast", response_model=schemas.Forecast)
+def forecast(
+    date: str = Query(DEFAULT_DATE, description="기준일 (YYYY-MM-DD)"),
+    window: WindowId = Query("am", description="시간대"),
+    threshold: float = Query(RISK_THRESHOLD, gt=0, description="위험 판단 기준 (순유출 대수)"),
+) -> schemas.Forecast:
+    d = parse_date(date)
+    agg = window_forecast(d, window)
+    risk = np.where(agg.pred_net >= threshold, "shortage", np.where(agg.pred_net <= -threshold, "surplus", "normal"))
+    items = [
+        schemas.ForecastItem(
+            id=r.st,
+            pred_rentals=round(float(r.pred_rentals), 2),
+            pred_returns=round(float(r.pred_returns), 2),
+            pred_net=round(float(r.pred_net), 2),
+            actual_rentals=int(r.actual_rentals),
+            actual_returns=int(r.actual_returns),
+            actual_net=int(r.actual_net),
+            risk=k,
+        )
+        for r, k in zip(agg.itertuples(), risk)
+    ]
+    summary = schemas.ForecastSummary(
+        shortage=int((risk == "shortage").sum()),
+        surplus=int((risk == "surplus").sum()),
+        pred_total_rentals=round(float(agg.pred_rentals.sum()), 1),
+        actual_total_rentals=int(agg.actual_rentals.sum()),
+    )
+    return schemas.Forecast(date=d.date().isoformat(), window=window, threshold=threshold, summary=summary, items=items)
+
+
+@app.get("/api/stations/{station_id}/hourly", response_model=schemas.StationHourly)
+def station_hourly(station_id: str, date: str = Query(DEFAULT_DATE)) -> schemas.StationHourly:
+    s = get_store()
+    d = parse_date(date)
+    row = s.stations[s.stations.st == station_id]
+    if row.empty:
+        raise HTTPException(404, f"대여소를 찾을 수 없습니다: {station_id}")
+    fc = s.forecasts
+    sel = fc[(fc.st == station_id) & (fc.date == d)].set_index("hour").reindex(range(24))
+    hours = [
+        schemas.HourPoint(
+            hour=h,
+            pred_rentals=round(float(np.nan_to_num(r.pred_rentals)), 2),
+            pred_returns=round(float(np.nan_to_num(r.pred_returns)), 2),
+            actual_rentals=int(np.nan_to_num(r.rentals)),
+            actual_returns=int(np.nan_to_num(r.returns)),
+        )
+        for h, r in sel.iterrows()
+    ]
+    return schemas.StationHourly(id=station_id, name=row.iloc[0]["name"], date=d.date().isoformat(), hours=hours)
+
+
+@app.get("/api/weather", response_model=schemas.Weather)
+def weather(date: str = Query(DEFAULT_DATE)) -> schemas.Weather:
+    d = parse_date(date)
+    w = get_store().weather
+    sel = w[w.ts.dt.normalize() == d]
+    return schemas.Weather(
+        date=d.date().isoformat(),
+        hours=[schemas.WeatherHour(hour=r.ts.hour, temp=round(float(r.temp), 1), precip=round(float(r.precip), 1))
+               for r in sel.itertuples()],
+    )
+
+
+@app.get("/api/weather/forecast", response_model=schemas.WeatherForecast)
+def weather_forecast() -> schemas.WeatherForecast:
+    """기상청 단기예보 (실시간, 약 3일치). 모델 입력과 같은 단위·시간대 집계로 돌려준다."""
+    if not kma.KMA_API_KEY:
+        raise HTTPException(503, "기상청 API 키가 설정되지 않았습니다 (backend/.env 의 KMA_API_KEY)")
+    try:
+        return schemas.WeatherForecast(**kma.forecast())
+    except kma.KmaError as e:
+        raise HTTPException(502, str(e)) from None
+
+
+PlanSource = Literal["ai_safe", "ai", "ai_hourly", "base", "actual"]
+
+
+@app.get("/api/rebalance", response_model=schemas.Rebalance)
+def rebalance(
+    date: str = Query(DEFAULT_DATE),
+    window: WindowId = Query("am"),
+    source: PlanSource = Query("ai_safe", description="ai_safe: AI(넉넉하게) / ai: AI 시간대 모델 / ai_hourly: AI 1시간 모델 / base: 평균 방식 / actual: 실제(상한)"),
+    base_stock: int = Query(5, ge=0, le=50, description="대여소당 현재 재고 가정 (실시간 API 연결 전)"),
+    trucks: int = Query(2, ge=1, le=10),
+    capacity: int = Query(20, ge=1, le=60, description="트럭 1대 적재량"),
+    rounds: int = Query(2, ge=1, le=5, description="트럭당 왕복 횟수"),
+) -> schemas.Rebalance:
+    d = parse_date(date)
+    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds)
+    plan = make_plan(window_net(d, window, source), p)
+    effect = {"none": simulate(d, window, None, p), "plan": simulate(d, window, plan, p)}
+    return plan_response(d, window, source, p, plan, effect)
+
+
+def plan_response(d: pd.Timestamp, window: str, source: str, p: Params, plan, effect: dict) -> schemas.Rebalance:
+    st = get_store().stations.set_index("st")
+
+    def ref(i: str) -> schemas.StationRef:
+        r = st.loc[i]
+        return schemas.StationRef(id=i, name=r["name"], lat=float(r.lat), lon=float(r.lon))
+
+    tasks = [
+        schemas.Task(truck=t + 1, seq=k + 1, src=ref(m.src), dst=ref(m.dst), bikes=m.bikes, km=round(m.km, 2))
+        for t, route in enumerate(plan.routes) for k, m in enumerate(route)
+    ]
+    return schemas.Rebalance(
+        date=d.date().isoformat(), window=window, source=source,
+        params=schemas.RebalanceParams(**p.__dict__, budget=p.budget),
+        total_need=plan.total_need, moved=sum(m.bikes for m in plan.moves),
+        route_km=[round(k, 1) for k in plan.route_km], tasks=tasks,
+        effect={k: schemas.SimResult(**v) for k, v in effect.items()},
+    )
+
+
+@app.get("/api/report", response_model=schemas.Report)
+def report(
+    window: WindowId = Query("am"),
+    base_stock: int = Query(5, ge=0, le=50),
+    trucks: int = Query(2, ge=1, le=10),
+    capacity: int = Query(20, ge=1, le=60),
+    rounds: int = Query(2, ge=1, le=5),
+) -> schemas.Report:
+    """테스트 기간 전체: 재배치 안 함 / 평균 방식 / AI / 실제(상한) 계획의 '놓친 대여' 비교. 첫 호출은 수 초 걸림."""
+    return schemas.Report(**monthly_report(window, base_stock, trucks, capacity, rounds))
+
+
+# ---- 실시간 모드 ----
+# 기상청 예보 + 실시간용 모델(이용 기록은 공개 데이터 끝까지)로 오늘 이후 예측. 재고는 타슈 API 연결 전이라 가정값.
+LiveWindow = Literal["am", "day", "pm"]
+LiveSource = Literal["ai_safe", "ai"]
+
+
+def live_slot(date: str, window: str) -> tuple[pd.Timestamp, pd.DataFrame]:
+    if not live.available():
+        raise HTTPException(503, "실시간 모델 파일이 없습니다 (ml/src/export_live.py 실행 필요)")
+    try:
+        d = pd.Timestamp(date).normalize()
+    except ValueError:
+        raise HTTPException(400, f"날짜 형식이 잘못됐습니다: {date}")
+    sel = live.slot(d, window)
+    if sel is None:
+        raise HTTPException(404, "날씨 예보가 있는 날짜·시간대만 예측할 수 있습니다 (/api/live/meta 의 slots)")
+    return d, sel
+
+
+@app.get("/api/live/meta", response_model=schemas.LiveMeta)
+def live_meta() -> schemas.LiveMeta:
+    if not live.available():
+        raise HTTPException(503, "실시간 모델 파일이 없습니다 (ml/src/export_live.py 실행 필요)")
+    r = live.live_forecast()
+    lm = live.get_live().meta
+    return schemas.LiveMeta(
+        model=lm["model"], data_until=lm["data_until"],
+        weather_source=r["weather"]["source"], weather_base_time=r["weather"]["base_time"],
+        slots=[schemas.LiveSlot(**x) for x in r["slots"]],
+        weather=[schemas.ForecastWindow(**w) for w in r["weather"]["windows"]],
+        risk_threshold=RISK_THRESHOLD, stock_mode="assumed",
+    )
+
+
+@app.get("/api/live/forecast", response_model=schemas.Forecast)
+def live_forecast(
+    date: str = Query(..., description="예측할 날짜 (YYYY-MM-DD, 예보가 있는 날)"),
+    window: LiveWindow = Query("am"),
+    threshold: float = Query(RISK_THRESHOLD, gt=0),
+) -> schemas.Forecast:
+    d, sel = live_slot(date, window)
+    risk = np.where(sel.pred_net >= threshold, "shortage", np.where(sel.pred_net <= -threshold, "surplus", "normal"))
+    items = [
+        schemas.ForecastItem(id=st, pred_rentals=round(float(r.pred_rentals), 2), pred_returns=round(float(r.pred_returns), 2),
+                             pred_net=round(float(r.pred_net), 2), risk=k)
+        for (st, r), k in zip(sel.iterrows(), risk)
+    ]
+    summary = schemas.ForecastSummary(shortage=int((risk == "shortage").sum()), surplus=int((risk == "surplus").sum()),
+                                      pred_total_rentals=round(float(sel.pred_rentals.sum()), 1))
+    return schemas.Forecast(date=d.date().isoformat(), window=window, threshold=threshold, summary=summary, items=items)
+
+
+@app.get("/api/live/stations/{station_id}", response_model=schemas.LiveStation)
+def live_station(station_id: str) -> schemas.LiveStation:
+    if not live.available():
+        raise HTTPException(503, "실시간 모델 파일이 없습니다")
+    st = get_store().stations
+    row = st[st.st == station_id]
+    if row.empty:
+        raise HTTPException(404, f"대여소를 찾을 수 없습니다: {station_id}")
+    p = live.live_forecast()["pred"]
+    sel = p[p.st == station_id].sort_values(["date", "window"], key=lambda c: c.map({"am": 0, "day": 1, "pm": 2}) if c.name == "window" else c)
+    return schemas.LiveStation(id=station_id, name=row.iloc[0]["name"], slots=[
+        schemas.LiveStationSlot(date=r.date.date().isoformat(), window=r.window, pred_rentals=round(float(r.pred_rentals), 2),
+                                pred_returns=round(float(r.pred_returns), 2), pred_net=round(float(r.pred_net), 2),
+                                pred_net_q70=round(float(r.pred_net_q70), 2))
+        for r in sel.itertuples()])
+
+
+@app.get("/api/live/rebalance", response_model=schemas.Rebalance)
+def live_rebalance(
+    date: str = Query(...),
+    window: LiveWindow = Query("am"),
+    source: LiveSource = Query("ai_safe", description="ai_safe: 넉넉하게(70%) / ai: 평균 예측"),
+    base_stock: int = Query(5, ge=0, le=50, description="대여소당 현재 재고 가정 (타슈 실시간 재고 연결 전)"),
+    trucks: int = Query(2, ge=1, le=10),
+    capacity: int = Query(20, ge=1, le=60),
+    rounds: int = Query(2, ge=1, le=5),
+) -> schemas.Rebalance:
+    """실시간 재배치 추천. 아직 일어나지 않은 일이라 효과 시뮬레이션(effect)은 비어 있다."""
+    d, sel = live_slot(date, window)
+    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds)
+    need = sel.pred_net_q70 if source == "ai_safe" else sel.pred_net
+    plan = make_plan((need, sel.pred_net), p)
+    return plan_response(d, window, source, p, plan, {})

@@ -1,0 +1,222 @@
+"""재배치 추천 + 효과 시뮬레이션.
+
+재배치 계획 (시간대 시작 전에 실행한다고 가정)
+  1) 대여소별 '필요 대수'  = 시간대 예측 순유출 + 여유분 − 현재 재고   (> 0 이면 채워야 함)
+     '보낼 수 있는 대수' = 현재 재고 − 시간대 동안 필요한 양 − 여유분 (자전거가 쌓일 곳만 후보)
+  2) 짝짓기: 정해진 작업량(트럭 수 × 적재량 × 회차) 안에서 가장 많이 채우고, 같은 양이면 짧은 거리를 고르는
+     정수 최적화 문제 (scipy milp)
+  3) 트럭 경로: 각 트럭이 현재 위치에서 가장 가까운 '싣는 곳'부터 차례로 처리 (탐욕법)
+
+현재 재고
+  공개 데이터에 재고 이력이 없어서 기본값은 '모든 대여소 동일(base_stock)' 가정.
+  (자전거 6,406대 ÷ 대여소 1,404곳 ≈ 4.6대 → 기본 5대)
+  타슈 Open API 키가 생기면 실제 재고(dict)를 넘겨주면 된다.
+
+효과 시뮬레이션 (재생 모드에서만 가능: 실제 대여·반납 기록이 있으므로)
+  시간대 동안 1시간 단위로 재고를 굴려서 '자전거가 없어 못 빌린 건수(놓친 대여)'를 센다.
+  재배치 없음 / 평균 방식 계획 / AI 계획 / 정답을 미리 안다고 가정한 계획(상한) 을 같은 조건으로 비교.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+from scipy.optimize import Bounds, LinearConstraint, milp
+
+from .data import WINDOWS, get_store, window_rows
+
+ROAD_FACTOR = 1.3  # 직선거리 → 도로거리 보정
+K_NEAREST = 8      # 필요한 대여소마다 가까운 후보 몇 곳까지 고려할지
+
+
+@dataclass
+class Params:
+    base_stock: int = 5
+    trucks: int = 2
+    capacity: int = 20
+    rounds: int = 2
+    buffer: int = 1
+
+    @property
+    def budget(self) -> int:
+        return self.trucks * self.capacity * self.rounds
+
+
+@dataclass
+class Move:
+    src: str
+    dst: str
+    bikes: int
+    km: float
+
+
+@dataclass
+class Plan:
+    moves: list[Move]
+    total_need: int
+    routes: list[list[Move]] = field(default_factory=list)
+    route_km: list[float] = field(default_factory=list)
+
+
+def haversine_km(lat1, lon1, lat2, lon2):
+    lat1, lon1, lat2, lon2 = map(np.radians, (lat1, lon1, lat2, lon2))
+    a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2
+    return 6371 * 2 * np.arcsin(np.sqrt(a)) * ROAD_FACTOR
+
+
+SAFE_Q = 70  # '넉넉한' 계획에 쓸 분위수 (실험으로 정함)
+
+
+def window_net(date: pd.Timestamp, window: str, source: str) -> tuple[pd.Series, pd.Series]:
+    """대여소별 시간대 순유출 (필요 대수 계산용, 보낼 수 있는 대수 계산용).
+
+    source
+      ai_hourly : 1시간 모델 예측을 시간대로 합산 (첫 버전)
+      ai        : 시간대 모델 예측 (없으면 ai_hourly)
+      ai_safe   : 필요 대수는 시간대 모델의 높은 분위수(넉넉하게), 보낼 수 있는 대수는 평균 예측
+      base      : 평균 방식
+      actual    : 실제값 (정답을 미리 안다고 가정한 상한)
+    """
+    _, start, end = WINDOWS[window]
+    fc = get_store().forecasts
+    sel = fc[(fc.date == date) & (fc.hour >= start) & (fc.hour < end)]
+    win = window_rows(date, window)
+
+    def hourly(col_expr) -> pd.Series:
+        return col_expr.groupby(sel.st).sum()
+
+    if source == "actual":
+        v = hourly(sel.rentals - sel.returns)
+        return v, v
+    if source == "base":
+        v = hourly(sel.base_rentals - sel.base_returns)
+        return v, v
+    if source == "ai_hourly" or win is None:
+        v = hourly(sel.pred_net)
+        return v, v
+    if source == "ai":
+        return win.pred_net, win.pred_net
+    if source == "ai_safe":
+        return win[f"pred_net_q{SAFE_Q}"], win.pred_net
+    raise ValueError(source)
+
+
+def make_plan(net: pd.Series | tuple[pd.Series, pd.Series], params: Params, stock: dict[str, int] | None = None) -> Plan:
+    need_net, net = net if isinstance(net, tuple) else (net, net)
+    st = get_store().stations.set_index("st")
+    net = net[net.index.isin(st.index)]
+    need_net = need_net.reindex(net.index).fillna(net)
+    s0 = pd.Series({i: (stock or {}).get(i, params.base_stock) for i in net.index}, dtype=float)
+
+    need = np.ceil(need_net + params.buffer - s0).clip(lower=0).astype(int)
+    give = np.floor(s0 - net.clip(lower=0) - params.buffer).clip(lower=0).astype(int)
+    give = give[(net <= -1) & (give > 0)]      # 자전거가 쌓일 곳에서만 가져온다
+    need = need[need > 0]
+    total_need = int(need.sum())
+    if need.empty or give.empty:
+        return Plan(moves=[], total_need=total_need)
+
+    # 필요한 곳마다 가까운 후보 K곳만 변수로 만든다
+    d_ids, s_ids = need.index.to_numpy(), give.index.to_numpy()
+    dist = haversine_km(st.loc[d_ids, "lat"].to_numpy()[:, None], st.loc[d_ids, "lon"].to_numpy()[:, None],
+                        st.loc[s_ids, "lat"].to_numpy()[None, :], st.loc[s_ids, "lon"].to_numpy()[None, :])
+    k = min(K_NEAREST, len(s_ids))
+    nearest = np.argsort(dist, axis=1)[:, :k]
+    pairs = [(i, j) for i in range(len(d_ids)) for j in nearest[i]]
+    n = len(pairs)
+    cost = np.array([dist[i, j] for i, j in pairs])
+
+    # 목적: 옮기는 대수 최대화(가중치 큼) + 같은 대수면 거리 최소화
+    # 부족이 심한 곳을 먼저 채우도록 필요 대수가 클수록 가중치를 조금 더 준다
+    sev = need.to_numpy()
+    weight = 100 + 5 * np.log1p(np.array([sev[i] for i, _ in pairs]))
+    c = cost - weight
+
+    A_need = np.zeros((len(d_ids), n))
+    A_give = np.zeros((len(s_ids), n))
+    for v, (i, j) in enumerate(pairs):
+        A_need[i, v] = 1
+        A_give[j, v] = 1
+    cons = [
+        LinearConstraint(A_need, 0, need.to_numpy()),
+        LinearConstraint(A_give, 0, give.to_numpy()),
+        LinearConstraint(np.ones((1, n)), 0, params.budget),
+    ]
+    res = milp(c, constraints=cons, integrality=np.ones(n), bounds=Bounds(0, np.inf), options={"time_limit": 5})
+    if res.x is None:
+        return Plan(moves=[], total_need=total_need)
+    x = np.round(res.x).astype(int)
+    moves = [Move(src=s_ids[j], dst=d_ids[i], bikes=int(x[v]), km=float(dist[i, j]))
+             for v, (i, j) in enumerate(pairs) if x[v] > 0]
+    plan = Plan(moves=moves, total_need=total_need)
+    _route(plan, params, st)
+    return plan
+
+
+def _route(plan: Plan, params: Params, st: pd.DataFrame) -> None:
+    """트럭별 작업 순서. 적재량보다 큰 작업은 나눈 뒤, 가장 짧은 트럭이 가장 가까운 작업을 가져간다."""
+    tasks: list[Move] = []
+    for m in plan.moves:
+        left = m.bikes
+        while left > 0:
+            b = min(left, params.capacity)
+            tasks.append(Move(m.src, m.dst, b, m.km))
+            left -= b
+    if not tasks:
+        return
+    pos: list[tuple[float, float] | None] = [None] * params.trucks
+    routes: list[list[Move]] = [[] for _ in range(params.trucks)]
+    km = [0.0] * params.trucks
+    while tasks:
+        t = int(np.argmin(km))
+        if pos[t] is None:
+            idx = 0 if t == 0 else int(np.argmax([_d(st, routes[0][0].src, task.src) for task in tasks]))
+            approach = 0.0
+        else:
+            ds = [haversine_km(pos[t][0], pos[t][1], st.at[task.src, "lat"], st.at[task.src, "lon"]) for task in tasks]
+            idx = int(np.argmin(ds))
+            approach = float(ds[idx])
+        task = tasks.pop(idx)
+        routes[t].append(task)
+        km[t] += approach + task.km
+        pos[t] = (st.at[task.dst, "lat"], st.at[task.dst, "lon"])
+    plan.routes = routes
+    plan.route_km = km
+
+
+def _d(st: pd.DataFrame, a: str, b: str) -> float:
+    return float(haversine_km(st.at[a, "lat"], st.at[a, "lon"], st.at[b, "lat"], st.at[b, "lon"]))
+
+
+def simulate(date: pd.Timestamp, window: str, plan: Plan | None, params: Params,
+             stock: dict[str, int] | None = None) -> dict:
+    """실제 대여·반납 기록으로 시간대 동안 재고를 굴려 '놓친 대여'를 센다."""
+    _, start, end = WINDOWS[window]
+    fc = get_store().forecasts
+    sel = fc[(fc.date == date) & (fc.hour >= start) & (fc.hour < end)]
+    rent = sel.pivot_table(index="st", columns="hour", values="rentals", aggfunc="sum", fill_value=0)
+    ret = sel.pivot_table(index="st", columns="hour", values="returns", aggfunc="sum", fill_value=0).reindex_like(rent).fillna(0)
+    s = pd.Series({i: (stock or {}).get(i, params.base_stock) for i in rent.index}, dtype=float)
+
+    moved = 0
+    if plan:
+        for m in plan.moves:
+            if m.src in s.index and m.dst in s.index:
+                b = min(m.bikes, s[m.src])   # 실제로 그만큼 있을 때만 옮긴다
+                s[m.src] -= b
+                s[m.dst] += b
+                moved += b
+
+    lost = 0.0
+    empty = set()
+    for h in rent.columns:
+        avail = s + ret[h]
+        served = np.minimum(rent[h], avail)
+        miss = rent[h] - served
+        lost += float(miss.sum())
+        empty |= set(miss.index[miss > 0])
+        s = avail - served
+    return {"lost_rentals": int(round(lost)), "empty_stations": len(empty),
+            "total_rentals": int(rent.to_numpy().sum()), "moved": int(moved)}

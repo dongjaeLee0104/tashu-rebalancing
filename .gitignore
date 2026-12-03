@@ -1,0 +1,16 @@
+# ml
+ml/data/raw/
+ml/data/processed/
+ml/models/
+# python
+__pycache__/
+.venv/
+*.ipynb_checkpoints
+# env / secrets
+.env
+# node
+node_modules/
+frontend/dist/
+# 큰 모델 파일 (GitHub 100MB 제한) - ml 파이프라인으로 다시 생성
+backend/artifacts/live/models/
+.claude/settings.local.json

@@ -1,0 +1,5 @@
+{
+  "model": "LightGBM 실시간용 시간대 모델 + 분위수(70%)",
+  "data_until": "2026-10-31",
+  "trained_until": "2026-09-30"
+}

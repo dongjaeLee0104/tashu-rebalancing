@@ -1,0 +1,148 @@
+// docs/api.md 와 같은 모양
+export type Risk = 'shortage' | 'surplus' | 'normal'
+export type WindowId = 'am' | 'day' | 'pm' | 'all'
+
+export interface Station {
+  id: string
+  name: string
+  lat: number
+  lon: number
+  gu: string | null
+  dong: string | null
+}
+
+export interface Meta {
+  dates: { min: string; max: string; default: string }
+  windows: { id: WindowId; label: string; start: number; end: number }[]
+  model: { name: string; trained_until: string; test_period: string }
+  risk_threshold: number
+}
+
+export interface ForecastItem {
+  id: string
+  pred_rentals: number
+  pred_returns: number
+  pred_net: number
+  actual_rentals: number | null   // 실시간 모드에서는 아직 모름
+  actual_returns: number | null
+  actual_net: number | null
+  risk: Risk
+}
+
+export interface Forecast {
+  date: string
+  window: WindowId
+  threshold: number
+  summary: { shortage: number; surplus: number; pred_total_rentals: number; actual_total_rentals: number | null }
+  items: ForecastItem[]
+}
+
+export interface StationHourly {
+  id: string
+  name: string
+  date: string
+  hours: { hour: number; pred_rentals: number; pred_returns: number; actual_rentals: number; actual_returns: number }[]
+}
+
+export interface Weather {
+  date: string
+  hours: { hour: number; temp: number; precip: number }[]
+}
+
+// ---- 재배치 ----
+export type PlanSource = 'ai_safe' | 'ai' | 'ai_hourly' | 'base' | 'actual'
+export type ReportKey = 'none' | PlanSource
+
+export interface PlanParams {
+  base_stock: number
+  trucks: number
+  capacity: number
+  rounds: number
+}
+
+export interface StationRef {
+  id: string
+  name: string
+  lat: number
+  lon: number
+}
+
+export interface Task {
+  truck: number
+  seq: number
+  src: StationRef
+  dst: StationRef
+  bikes: number
+  km: number
+}
+
+export interface SimResult {
+  lost_rentals: number
+  empty_stations: number
+  total_rentals: number
+  moved: number
+}
+
+export interface Rebalance {
+  date: string
+  window: WindowId
+  source: PlanSource
+  params: PlanParams & { buffer: number; budget: number }
+  total_need: number
+  moved: number
+  route_km: number[]
+  tasks: Task[]
+  effect: { none?: SimResult; plan?: SimResult }   // 실시간 모드에서는 비어 있음
+}
+
+export interface ReportItem {
+  lost_rentals: number
+  saved_rentals: number
+  saved_pct: number
+  moved: number
+  saved_per_bike: number
+  route_km: number
+}
+
+export interface Report {
+  window: WindowId
+  params: PlanParams & { buffer: number; budget: number }
+  days: number
+  total_rentals: number
+  summary: Record<ReportKey, ReportItem>
+  daily: ({ date: string } & Record<ReportKey, number>)[]
+}
+
+// ---- 실시간 모드 ----
+export type Mode = 'live' | 'replay'
+export type LiveWindow = 'am' | 'day' | 'pm'
+
+export interface WeatherWindow {
+  date: string
+  window: LiveWindow
+  temp: number
+  feels_like: number | null
+  precip: number
+  precip_max: number
+  snowfall: number
+  humidity: number
+  wind: number
+  pop_max: number | null
+}
+
+export interface LiveMeta {
+  model: string
+  data_until: string
+  weather_source: string
+  weather_base_time: string
+  slots: { date: string; window: LiveWindow }[]
+  weather: WeatherWindow[]
+  risk_threshold: number
+  stock_mode: 'assumed' | 'live'
+}
+
+export interface LiveStation {
+  id: string
+  name: string
+  slots: { date: string; window: LiveWindow; pred_rentals: number; pred_returns: number; pred_net: number; pred_net_q70: number }[]
+}
