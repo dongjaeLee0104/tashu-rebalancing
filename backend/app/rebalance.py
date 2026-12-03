@@ -8,8 +8,11 @@
   3) 트럭 경로: 각 트럭이 현재 위치에서 가장 가까운 '싣는 곳'부터 차례로 처리 (탐욕법)
 
 현재 재고
-  공개 데이터에 재고 이력이 없어서 기본값은 '모든 대여소 동일(base_stock)' 가정.
-  (자전거 6,406대 ÷ 대여소 1,404곳 ≈ 4.6대 → 기본 5대)
+  공개 데이터에 재고 이력이 없다. 두 가지 방식:
+  - estimated(기본): 과거 기록으로 대여소별 '보통 시간대 시작 때 재고'를 추정해 전체 자전거를 나눠 준다
+      (estimated_stock, 단서는 ml/src/stock_estimate.py). 실제 기록을 '모두 5대'보다 약 80% 더 잘 설명함
+  - uniform: 모든 대여소 동일(base_stock)
+  base_stock 은 '대여소당 평균 재고' (자전거 6,406대 ÷ 대여소 1,404곳 ≈ 4.6대 → 기본 5대).
   타슈 Open API 키가 생기면 실제 재고(dict)를 넘겨주면 된다.
 
 효과 시뮬레이션 (재생 모드에서만 가능: 실제 대여·반납 기록이 있으므로)
@@ -38,6 +41,7 @@ class Params:
     capacity: int = 20
     rounds: int = 2
     buffer: int = 1
+    stock: str = "estimated"   # estimated(추정 분배) / uniform(모두 같게)
 
     @property
     def budget(self) -> int:
@@ -67,6 +71,48 @@ def haversine_km(lat1, lon1, lat2, lon2):
 
 
 SAFE_Q = 70  # '넉넉한' 계획에 쓸 분위수 (실험으로 정함)
+
+# 재고 추정 규칙 (2026-07~09로 고르고 10월로 확인, docs/experiments.md)
+#   대여소 몫 = max(최소로 있었어야 할 대수, 앞 시간에 쌓인 대수)의 최근 8주 90% 분위수 + 0.5
+STOCK_Q, STOCK_PRIOR = 90, 0.5
+
+
+def estimated_stock(date: pd.Timestamp, window: str, stations, avg: float) -> dict[str, int]:
+    """전체 자전거(대여소당 평균 avg대 × 대여소 수)를 대여소별 추정 몫의 비율로 나눠 준다."""
+    stations = pd.Index(stations)
+    total = int(round(avg * len(stations)))
+    prof = get_store().stock_profile
+    if prof is None or len(stations) == 0:
+        return {s: int(round(avg)) for s in stations}
+    want = (date.to_period("M") - 1).start_time          # 그날 쓸 수 있는 기록의 끝 (전전달 말)
+    cutoffs = prof.cutoff.unique()
+    c = max([x for x in cutoffs if x <= want], default=min(cutoffs))
+    g = prof[(prof.cutoff == c) & (prof.window == ("am" if window == "all" else window))].set_index("st").reindex(stations)
+    need, carry = g[f"need_q{STOCK_Q}"].fillna(0).to_numpy(), g[f"carry_q{STOCK_Q}"].fillna(0).to_numpy()
+    raw = np.maximum(need, carry) + STOCK_PRIOR
+    share = raw / raw.sum() * total
+    base = np.floor(share)
+    left = total - int(base.sum())
+    if left > 0:
+        base[np.argsort(-(share - base))[:left]] += 1    # 반올림하면서 전체 수 유지
+    return dict(zip(stations, base.astype(int)))
+
+
+def stock_for(date: pd.Timestamp, window: str, params: "Params", stations) -> dict[str, int] | None:
+    return estimated_stock(date, window, stations, params.base_stock) if params.stock == "estimated" else None
+
+
+def reserve_for(date: pd.Timestamp, window: str, params: "Params") -> pd.Series | None:
+    """추정 재고일 때, 보내는 대여소에 남겨 둘 대수 = 그 대여소가 시간대 중간에 보통 필요한 최대 대수(최근 8주 90%).
+    순유출 합계만 보면 '처음엔 빠져나가고 나중에 반납되는' 대여소에서 자전거를 가져가 손해가 났다 (docs/experiments.md)."""
+    prof = get_store().stock_profile
+    if params.stock != "estimated" or prof is None:
+        return None
+    want = (date.to_period("M") - 1).start_time
+    cutoffs = prof.cutoff.unique()
+    c = max([x for x in cutoffs if x <= want], default=min(cutoffs))
+    g = prof[(prof.cutoff == c) & (prof.window == ("am" if window == "all" else window))]
+    return g.set_index("st")[f"need_q{STOCK_Q}"]
 
 
 def window_net(date: pd.Timestamp, window: str, source: str) -> tuple[pd.Series, pd.Series]:
@@ -103,7 +149,9 @@ def window_net(date: pd.Timestamp, window: str, source: str) -> tuple[pd.Series,
     raise ValueError(source)
 
 
-def make_plan(net: pd.Series | tuple[pd.Series, pd.Series], params: Params, stock: dict[str, int] | None = None) -> Plan:
+def make_plan(net: pd.Series | tuple[pd.Series, pd.Series], params: Params, stock: dict[str, int] | None = None,
+              reserve: pd.Series | None = None) -> Plan:
+    """reserve: 대여소별로 시간대 중간에 필요할 수 있어 남겨 둘 대수 (보낼 수 있는 대수에서 뺀다)."""
     need_net, net = net if isinstance(net, tuple) else (net, net)
     st = get_store().stations.set_index("st")
     net = net[net.index.isin(st.index)]
@@ -111,7 +159,9 @@ def make_plan(net: pd.Series | tuple[pd.Series, pd.Series], params: Params, stoc
     s0 = pd.Series({i: (stock or {}).get(i, params.base_stock) for i in net.index}, dtype=float)
 
     need = np.ceil(need_net + params.buffer - s0).clip(lower=0).astype(int)
-    give = np.floor(s0 - net.clip(lower=0) - params.buffer).clip(lower=0).astype(int)
+    need[need_net < 1] = 0                     # 빠져나갈 예측이 없는 곳은 여유분 때문에 채우지 않는다 (먼 외곽에 1대씩 보내는 낭비 방지)
+    keep = reserve.reindex(net.index).fillna(0) if reserve is not None else 0
+    give = np.floor(s0 - net.clip(lower=0) - params.buffer - keep).clip(lower=0).astype(int)
     give = give[(net <= -1) & (give > 0)]      # 자전거가 쌓일 곳에서만 가져온다
     need = need[need > 0]
     total_need = int(need.sum())

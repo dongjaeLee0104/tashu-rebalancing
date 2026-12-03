@@ -26,6 +26,7 @@ export interface ForecastItem {
   actual_rentals: number | null   // 실시간 모드에서는 아직 모름
   actual_returns: number | null
   actual_net: number | null
+  stock: number | null   // 시간대 시작 때 추정 재고
   risk: Risk
 }
 
@@ -53,11 +54,14 @@ export interface Weather {
 export type PlanSource = 'ai_safe' | 'ai' | 'ai_hourly' | 'base' | 'actual'
 export type ReportKey = 'none' | PlanSource
 
+export type StockMode = 'estimated' | 'uniform'
+
 export interface PlanParams {
-  base_stock: number
+  base_stock: number   // 대여소당 평균 재고
   trucks: number
   capacity: number
   rounds: number
+  stock: StockMode     // estimated: 과거 기록으로 대여소별 추정 / uniform: 모두 같게
 }
 
 export interface StationRef {
@@ -138,7 +142,7 @@ export interface LiveMeta {
   slots: { date: string; window: LiveWindow }[]
   weather: WeatherWindow[]
   risk_threshold: number
-  stock_mode: 'assumed' | 'live'
+  stock_mode: 'assumed' | 'estimated' | 'live'
 }
 
 export interface LiveStation {

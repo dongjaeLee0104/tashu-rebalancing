@@ -35,7 +35,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<'risk' | 'plan' | 'report'>('risk')
-  const [planParams, setPlanParams] = useState<PlanParams>({ base_stock: 5, trucks: 2, capacity: 20, rounds: 2 })
+  const [planParams, setPlanParams] = useState<PlanParams>({ base_stock: 5, trucks: 2, capacity: 20, rounds: 2, stock: 'estimated' })
   const [planSource, setPlanSource] = useState<PlanSource>('ai_safe')
   const [plan, setPlan] = useState<Rebalance | null>(null)
   const [planLoading, setPlanLoading] = useState(false)
@@ -205,7 +205,8 @@ export default function App() {
       {live && liveMeta && (
         <div className="banner info">
           <b>실시간</b> · 날씨: {liveMeta.weather_source} ({liveMeta.weather_base_time} 발표) · 이용 기록: 공개 데이터 {liveMeta.data_until}까지
-          · 재고: {liveMeta.stock_mode === 'live' ? '타슈 실시간 재고' : `타슈 실시간 재고 연결 전이라 모든 대여소 ${planParams.base_stock}대로 가정`}
+          · 재고: {liveMeta.stock_mode === 'live' ? '타슈 실시간 재고'
+            : planParams.stock === 'estimated' ? '과거 기록으로 추정 (타슈 실시간 재고 연결 전)' : `모든 대여소 ${planParams.base_stock}대로 가정`}
         </div>
       )}
       {!live && <div className="banner replay"><b>성과 검증</b> · 모델이 학습하지 않은 기간을 "오늘"처럼 재생해, 예측과 재배치 효과를 실제 기록으로 확인합니다.</div>}

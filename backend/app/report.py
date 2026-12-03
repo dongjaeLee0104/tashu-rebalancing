@@ -15,21 +15,24 @@ from functools import lru_cache
 import pandas as pd
 
 from .data import get_store
-from .rebalance import Params, make_plan, simulate, window_net
+from .rebalance import Params, make_plan, reserve_for, simulate, stock_for, window_net
 
 SOURCES = ["none", "base", "ai_hourly", "ai", "ai_safe", "actual"]
 
 
 @lru_cache(maxsize=16)
-def monthly_report(window: str, base_stock: int, trucks: int, capacity: int, rounds: int) -> dict:
-    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds)
+def monthly_report(window: str, base_stock: int, trucks: int, capacity: int, rounds: int, stock: str = "estimated") -> dict:
+    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds, stock=stock)
+    fc = get_store().forecasts
     dates = sorted(get_store().forecasts.date.unique())
     rows = []
     for d in dates:
         d = pd.Timestamp(d)
+        stock = stock_for(d, window, p, fc[fc.date == d].st.unique())
+        keep = reserve_for(d, window, p)
         for src in SOURCES:
-            plan = None if src == "none" else make_plan(window_net(d, window, src), p)
-            r = simulate(d, window, plan, p)
+            plan = None if src == "none" else make_plan(window_net(d, window, src), p, stock, keep)
+            r = simulate(d, window, plan, p, stock)
             rows.append({"date": d.date().isoformat(), "source": src, **r,
                          "route_km": round(sum(plan.route_km), 1) if plan else 0.0})
     df = pd.DataFrame(rows)

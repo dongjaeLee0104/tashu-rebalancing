@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import kma, live, schemas
 from .config import CORS_ORIGINS, DEFAULT_DATE, RISK_THRESHOLD
 from .data import WINDOWS, get_store, window_forecast
-from .rebalance import Params, make_plan, simulate, window_net
+from .rebalance import Params, make_plan, reserve_for, simulate, stock_for, window_net
 from .report import monthly_report
 
 @asynccontextmanager
@@ -34,6 +34,9 @@ app.add_middleware(
 )
 
 WindowId = Literal["am", "day", "pm", "all"]
+StockMode = Literal["estimated", "uniform"]
+STOCK_DESC = "estimated: 과거 기록으로 대여소별 재고 추정 / uniform: 모든 대여소 같게"
+
 
 
 def parse_date(date: str) -> pd.Timestamp:
@@ -82,6 +85,7 @@ def forecast(
 ) -> schemas.Forecast:
     d = parse_date(date)
     agg = window_forecast(d, window)
+    est = stock_for(d, window, Params(), agg.st)
     risk = np.where(agg.pred_net >= threshold, "shortage", np.where(agg.pred_net <= -threshold, "surplus", "normal"))
     items = [
         schemas.ForecastItem(
@@ -92,6 +96,7 @@ def forecast(
             actual_rentals=int(r.actual_rentals),
             actual_returns=int(r.actual_returns),
             actual_net=int(r.actual_net),
+            stock=est.get(r.st) if est else None,
             risk=k,
         )
         for r, k in zip(agg.itertuples(), risk)
@@ -158,15 +163,18 @@ def rebalance(
     date: str = Query(DEFAULT_DATE),
     window: WindowId = Query("am"),
     source: PlanSource = Query("ai_safe", description="ai_safe: AI(넉넉하게) / ai: AI 시간대 모델 / ai_hourly: AI 1시간 모델 / base: 평균 방식 / actual: 실제(상한)"),
-    base_stock: int = Query(5, ge=0, le=50, description="대여소당 현재 재고 가정 (실시간 API 연결 전)"),
+    base_stock: int = Query(5, ge=0, le=50, description="대여소당 평균 재고 (실시간 API 연결 전)"),
     trucks: int = Query(2, ge=1, le=10),
     capacity: int = Query(20, ge=1, le=60, description="트럭 1대 적재량"),
     rounds: int = Query(2, ge=1, le=5, description="트럭당 왕복 횟수"),
+    stock: StockMode = Query("estimated", description=STOCK_DESC),
 ) -> schemas.Rebalance:
     d = parse_date(date)
-    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds)
-    plan = make_plan(window_net(d, window, source), p)
-    effect = {"none": simulate(d, window, None, p), "plan": simulate(d, window, plan, p)}
+    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds, stock=stock)
+    fc = get_store().forecasts
+    est = stock_for(d, window, p, fc[fc.date == d].st.unique())
+    plan = make_plan(window_net(d, window, source), p, est, reserve_for(d, window, p))
+    effect = {"none": simulate(d, window, None, p, est), "plan": simulate(d, window, plan, p, est)}
     return plan_response(d, window, source, p, plan, effect)
 
 
@@ -197,9 +205,10 @@ def report(
     trucks: int = Query(2, ge=1, le=10),
     capacity: int = Query(20, ge=1, le=60),
     rounds: int = Query(2, ge=1, le=5),
+    stock: StockMode = Query("estimated", description=STOCK_DESC),
 ) -> schemas.Report:
     """테스트 기간 전체: 재배치 안 함 / 평균 방식 / AI / 실제(상한) 계획의 '놓친 대여' 비교. 첫 호출은 수 초 걸림."""
-    return schemas.Report(**monthly_report(window, base_stock, trucks, capacity, rounds))
+    return schemas.Report(**monthly_report(window, base_stock, trucks, capacity, rounds, stock))
 
 
 # ---- 실시간 모드 ----
@@ -232,7 +241,7 @@ def live_meta() -> schemas.LiveMeta:
         weather_source=r["weather"]["source"], weather_base_time=r["weather"]["base_time"],
         slots=[schemas.LiveSlot(**x) for x in r["slots"]],
         weather=[schemas.ForecastWindow(**w) for w in r["weather"]["windows"]],
-        risk_threshold=RISK_THRESHOLD, stock_mode="assumed",
+        risk_threshold=RISK_THRESHOLD, stock_mode="estimated" if get_store().stock_profile is not None else "assumed",
     )
 
 
@@ -243,10 +252,11 @@ def live_forecast(
     threshold: float = Query(RISK_THRESHOLD, gt=0),
 ) -> schemas.Forecast:
     d, sel = live_slot(date, window)
+    est = stock_for(d, window, Params(), sel.index)
     risk = np.where(sel.pred_net >= threshold, "shortage", np.where(sel.pred_net <= -threshold, "surplus", "normal"))
     items = [
         schemas.ForecastItem(id=st, pred_rentals=round(float(r.pred_rentals), 2), pred_returns=round(float(r.pred_returns), 2),
-                             pred_net=round(float(r.pred_net), 2), risk=k)
+                             pred_net=round(float(r.pred_net), 2), stock=est.get(st) if est else None, risk=k)
         for (st, r), k in zip(sel.iterrows(), risk)
     ]
     summary = schemas.ForecastSummary(shortage=int((risk == "shortage").sum()), surplus=int((risk == "surplus").sum()),
@@ -276,14 +286,15 @@ def live_rebalance(
     date: str = Query(...),
     window: LiveWindow = Query("am"),
     source: LiveSource = Query("ai_safe", description="ai_safe: 넉넉하게(70%) / ai: 평균 예측"),
-    base_stock: int = Query(5, ge=0, le=50, description="대여소당 현재 재고 가정 (타슈 실시간 재고 연결 전)"),
+    base_stock: int = Query(5, ge=0, le=50, description="대여소당 평균 재고 (타슈 실시간 재고 연결 전)"),
     trucks: int = Query(2, ge=1, le=10),
     capacity: int = Query(20, ge=1, le=60),
     rounds: int = Query(2, ge=1, le=5),
+    stock: StockMode = Query("estimated", description=STOCK_DESC),
 ) -> schemas.Rebalance:
     """실시간 재배치 추천. 아직 일어나지 않은 일이라 효과 시뮬레이션(effect)은 비어 있다."""
     d, sel = live_slot(date, window)
-    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds)
+    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds, stock=stock)
     need = sel.pred_net_q70 if source == "ai_safe" else sel.pred_net
-    plan = make_plan((need, sel.pred_net), p)
+    plan = make_plan((need, sel.pred_net), p, stock_for(d, window, p, sel.index), reserve_for(d, window, p))
     return plan_response(d, window, source, p, plan, {})

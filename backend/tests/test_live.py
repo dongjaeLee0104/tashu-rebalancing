@@ -30,7 +30,7 @@ def client():
 
 def test_meta(client):
     m = client.get("/api/live/meta").json()
-    assert m["weather_source"] == "테스트" and m["stock_mode"] == "assumed"
+    assert m["weather_source"] == "테스트" and m["stock_mode"] == "estimated"
     assert {(s["date"], s["window"]) for s in m["slots"]} == {(d, w) for d in DATES for w in ("am", "day", "pm")}
 
 

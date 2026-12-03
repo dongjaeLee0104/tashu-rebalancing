@@ -49,6 +49,7 @@ class ForecastItem(BaseModel):
     actual_rentals: int | None = None   # 실시간 모드에서는 아직 모름
     actual_returns: int | None = None
     actual_net: int | None = None
+    stock: int | None = None            # 시간대 시작 때 추정 재고
     risk: Risk
 
 
@@ -155,6 +156,7 @@ class RebalanceParams(BaseModel):
     capacity: int
     rounds: int
     buffer: int
+    stock: str
     budget: int
 
 

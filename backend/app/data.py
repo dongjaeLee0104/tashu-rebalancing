@@ -22,6 +22,7 @@ class Store:
     weather: pd.DataFrame
     meta: dict
     window_fc: pd.DataFrame | None = None   # 시간대 단위 모델 예측 (있으면 우선 사용)
+    stock_profile: pd.DataFrame | None = None   # 대여소별 재고 추정 단서 (ml/src/stock_estimate.py)
 
 
 @lru_cache(maxsize=1)
@@ -34,7 +35,9 @@ def get_store() -> Store:
     meta = json.loads((ARTIFACTS_DIR / "meta.json").read_text(encoding="utf-8"))
     wpath = ARTIFACTS_DIR / "window_forecasts.parquet"
     wfc = pd.read_parquet(wpath) if wpath.exists() else None
-    return Store(stations=st, forecasts=fc, weather=w, meta=meta, window_fc=wfc)
+    spath = ARTIFACTS_DIR / "stock_profile.parquet"
+    sp = pd.read_parquet(spath) if spath.exists() else None
+    return Store(stations=st, forecasts=fc, weather=w, meta=meta, window_fc=wfc, stock_profile=sp)
 
 
 def window_rows(date: pd.Timestamp, window: str) -> pd.DataFrame | None:

@@ -49,3 +49,25 @@ def test_report_ordering():
     s = r["summary"]
     assert s["none"]["saved_rentals"] == 0
     assert s["actual"]["lost_rentals"] <= s["ai"]["lost_rentals"]
+
+
+def test_estimated_stock_keeps_total():
+    """추정 재고: 전체 자전거 수(평균 × 대여소 수)는 그대로, 대여소마다 다르게 나눠진다."""
+    import pandas as pd
+    from app.rebalance import estimated_stock
+    from app.data import get_store
+    fc = get_store().forecasts
+    d = pd.Timestamp("2026-10-15")
+    sts = fc[fc.date == d].st.unique()
+    s = estimated_stock(d, "am", sts, 5)
+    assert sum(s.values()) == 5 * len(sts)
+    assert len(set(s.values())) > 3 and min(s.values()) >= 0
+
+
+def test_rebalance_stock_modes():
+    with TestClient(app) as c:
+        for stock in ("estimated", "uniform"):
+            r = c.get("/api/rebalance", params={"date": "2026-10-15", "window": "am", "stock": stock}).json()
+            assert r["params"]["stock"] == stock and r["moved"] <= r["params"]["budget"]
+        f = c.get("/api/forecast", params={"date": "2026-10-15", "window": "am"}).json()
+        assert f["items"][0]["stock"] is not None

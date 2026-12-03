@@ -149,3 +149,10 @@
 | `GET /api/live/rebalance?date=2026-12-04&window=am&source=ai_safe` | 재배치 추천. `source`: `ai_safe`(넉넉하게) / `ai`(평균) |
 
 `window`는 `am` / `day` / `pm`만 (예보가 없는 날짜·시간대는 404).
+
+## 재고 (`stock` 파라미터, 12/4 추가)
+`/api/rebalance`, `/api/report`, `/api/live/rebalance` 에 `stock=estimated|uniform` (기본 `estimated`).
+- `estimated`: 과거 기록으로 대여소별 재고를 추정해 전체 자전거(`base_stock` × 대여소 수)를 나눠 준다
+- `uniform`: 모든 대여소 `base_stock`대
+- `/api/forecast`, `/api/live/forecast` 의 각 대여소에 `stock`(시간대 시작 때 추정 재고, 평균 5대 기준)이 추가됨
+- `/api/live/meta` 의 `stock_mode`는 `estimated`

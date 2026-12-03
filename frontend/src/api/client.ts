@@ -3,7 +3,7 @@ import type { Forecast, LiveMeta, LiveStation, LiveWindow, Meta, PlanParams, Pla
 // 백엔드 주소는 .env 의 VITE_API_URL 로만 정한다 → 백엔드가 다른 컴퓨터여도 코드 수정 없음
 const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
 
-async function get<T>(path: string, params?: Record<string, string | number>): Promise<T> {
+async function get<T>(path: string, params?: object): Promise<T> {
   const url = new URL(BASE + path)
   Object.entries(params ?? {}).forEach(([k, v]) => url.searchParams.set(k, String(v)))
   const res = await fetch(url)

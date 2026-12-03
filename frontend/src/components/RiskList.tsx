@@ -29,6 +29,7 @@ function Section({ title, color, rows, stations, selected, onSelect }: {
               {r.pred_net > 0 ? '+' : ''}
               {r.pred_net.toFixed(1)}
             </span>
+            {r.stock !== null && <span className="actual" title="시간대 시작 때 추정 재고">재고 {r.stock}</span>}
             {r.actual_net !== null && (
               <span className="actual" title="실제 순유출">
                 실제 {r.actual_net > 0 ? '+' : ''}

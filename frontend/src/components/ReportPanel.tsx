@@ -24,7 +24,7 @@ export function ReportPanel({ report, loading, windowLabel }: { report: Report |
         <h3>{report.days}일 동안 {windowLabel} 시간대 재배치 효과</h3>
         <p className="hint">
           같은 조건(트럭 {report.params.trucks}대 × {report.params.capacity}대 × {report.params.rounds}회,
-          재고 가정 {report.params.base_stock}대)에서 계획 방식만 바꿔, 실제 대여 기록으로 "놓친 대여"를 계산했습니다.
+          평균 재고 {report.params.base_stock}대, 재고 {report.params.stock === 'estimated' ? '과거 기록으로 추정' : '모두 같게'})에서 계획 방식만 바꿔, 실제 대여 기록으로 "놓친 대여"를 계산했습니다.
         </p>
         <ResponsiveContainer width="100%" height={260}>
           <BarChart data={data} layout="vertical" margin={{ left: 10, right: 50 }}>

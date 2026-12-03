@@ -1,4 +1,4 @@
-import type { PlanParams, PlanSource, Rebalance } from '../api/types'
+import type { PlanParams, PlanSource, Rebalance, StockMode } from '../api/types'
 
 export const TRUCK_COLORS = ['#7048e8', '#0ca678', '#f08c00', '#e64980', '#1098ad', '#5c940d', '#d6336c', '#495057', '#3b5bdb', '#c2255c']
 
@@ -36,7 +36,8 @@ function NumField({ label, value, min, max, onChange, unit }: {
 }
 
 export function PlanPanel({ live = false, plan, loading, params, source, onParams, onSource, onSelect }: Props) {
-  const set = (k: keyof PlanParams) => (v: number) => onParams({ ...params, [k]: v })
+  const set = (k: 'base_stock' | 'trucks' | 'capacity' | 'rounds') => (v: number) => onParams({ ...params, [k]: v })
+  const setStock = (stock: StockMode) => onParams({ ...params, stock })
   const byTruck = new Map<number, Rebalance['tasks']>()
   plan?.tasks.forEach((t) => byTruck.set(t.truck, [...(byTruck.get(t.truck) ?? []), t]))
   const none = plan?.effect.none?.lost_rentals ?? 0
@@ -52,7 +53,11 @@ export function PlanPanel({ live = false, plan, loading, params, source, onParam
           <NumField label="트럭" value={params.trucks} min={1} max={10} unit="대" onChange={set('trucks')} />
           <NumField label="적재량" value={params.capacity} min={1} max={60} unit="대/트럭" onChange={set('capacity')} />
           <NumField label="왕복" value={params.rounds} min={1} max={5} unit="회" onChange={set('rounds')} />
-          <NumField label="재고 가정" value={params.base_stock} min={0} max={50} unit="대/대여소" onChange={set('base_stock')} />
+          <NumField label="평균 재고" value={params.base_stock} min={0} max={50} unit="대/대여소" onChange={set('base_stock')} />
+        </div>
+        <div className="seg">
+          <button className={params.stock === 'estimated' ? 'on' : ''} onClick={() => setStock('estimated')}>재고: 과거 기록으로 추정</button>
+          <button className={params.stock === 'uniform' ? 'on' : ''} onClick={() => setStock('uniform')}>재고: 모두 같게</button>
         </div>
         <div className="seg">
           {sources.map((s) => (
@@ -60,8 +65,8 @@ export function PlanPanel({ live = false, plan, loading, params, source, onParam
           ))}
         </div>
         <p className="hint">
-          재고 가정: 실시간 재고(타슈 Open API) 연결 전이라 모든 대여소에 같은 수가 있다고 가정합니다
-          (자전거 6,406대 ÷ 대여소 1,404곳 ≈ 4.6대).
+          재고: 실시간 재고(타슈 Open API) 연결 전이라 추정합니다. "과거 기록으로 추정"은 대여소마다 보통 필요했던 대수를 보고
+          전체 자전거(평균 재고 × 대여소 수, 자전거 6,406대 ÷ 1,404곳 ≈ 4.6대)를 나눠 줍니다. "모두 같게"는 모든 대여소에 평균 재고만큼 둡니다.
           "넉넉하게"는 70% 확률로 충분한 양(분위수 예측)으로 계획합니다. 덜 채우는 손해가 더 크기 때문입니다.
         </p>
       </div>

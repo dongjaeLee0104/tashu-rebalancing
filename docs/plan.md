@@ -75,3 +75,8 @@
 - `ml/src/export_live.py` → `backend/artifacts/live/` (모델 4개 + 기록, 약 170MB)
 - API `/api/live/meta|forecast|stations/{id}|rebalance`, 테스트 17개 통과
 - 남은 것: 재고 추정(가정값 대체), 성과 검증을 실시간용 모델·예보 기반으로 교체, 타슈 API 연결
+
+### 재고 추정 (12/4)
+- 과거 기록으로 대여소별 재고 추정 (`ml/src/stock_estimate.py` → `backend/artifacts/stock_profile.parquet`), 재배치 기본값으로 사용 ('모두 같게'도 선택 가능)
+- 실제 기록을 '모두 5대'보다 약 80% 더 잘 설명. 대신 남은 부족이 적어 재배치 효과 숫자가 크게 줄었다 (docs/experiments.md)
+- 결론: 효과를 키우려면 '최근 며칠 흐름'이 필요 → 타슈 실시간 재고 API가 가장 중요한 다음 단계
