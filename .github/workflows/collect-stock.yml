@@ -6,6 +6,10 @@
 # - 한 번 실행되면 5시간 50분 동안 정각 기준 10분마다 저장, 1시간마다 비공개 저장소에 올림
 # - 예약은 매시 23분. 실행 중이면 새 예약은 기다렸다가(대기는 1개만 남고 나머지는 취소로 표시됨)
 #   앞 실행이 끝나자마자 이어서 시작한다. GitHub 이 예약을 늦추거나 건너뛰어도 1시간 안에 다시 이어짐
+# - 이어달리기: 실행이 끝날 때 다음 실행(350분)을 스스로 시작한다. GitHub 예약이 안 돌아도 계속 이어짐
+#   (GITHUB_TOKEN 으로 만든 workflow_dispatch 는 새 실행을 만들 수 있다)
+#   멈추려면: 실행 중인 것을 Cancel (취소된 실행은 다음을 시작하지 않음), 또는 ⋯ > Disable workflow
+#   토큰 만료처럼 금방 실패하는 실행은 다음을 시작하지 않는다 (빠르게 무한 반복되는 것 방지)
 #
 # 필요한 설정 (저장소 Settings > Secrets and variables > Actions)
 #   Secrets  : TASHU_API_KEY    타슈 Open API 키
@@ -21,6 +25,10 @@ on:
       minutes:
         description: "몇 분 동안 모을지 (테스트는 1)"
         default: "350"
+      chain:
+        description: "끝나면 다음 실행(350분)을 스스로 시작"
+        type: boolean
+        default: true
 
 concurrency:
   group: collect-stock
@@ -28,12 +36,16 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write   # 다음 실행을 스스로 시작하기 위해
 
 jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
+      - name: 시작 시각 기록
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: 코드 받기
         uses: actions/checkout@v4
         with:
@@ -61,3 +73,17 @@ jobs:
           git -C ../data-repo config user.name "tashu-collector"
           git -C ../data-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python collect_stock.py --out ../data-repo/stock --minutes "${{ github.event.inputs.minutes || '350' }}" --push --quiet
+
+      - name: 다음 실행 시작 (이어달리기)
+        # 취소했거나 chain 을 끈 경우는 제외. 성공했거나, 실패했어도 1시간 넘게 돌았으면 이어감
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event.inputs.chain != 'false') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OK: ${{ job.status == 'success' }}
+        run: |
+          elapsed=$(( ($(date +%s) - STARTED) / 60 ))
+          if [ "$OK" != "true" ] && [ "$elapsed" -lt 60 ]; then
+            echo "금방 실패해서 다음 실행을 시작하지 않음 (${elapsed}분)"; exit 0
+          fi
+          gh workflow run collect-stock.yml --repo "$GITHUB_REPOSITORY" --ref main -f minutes=350 -f chain=true
+          echo "다음 실행을 시작함"
