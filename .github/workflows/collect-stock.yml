@@ -1,0 +1,61 @@
+# 타슈 실시간 재고 수집 (10분마다) → 비공개 저장소에 저장
+#
+# - 실행은 이 공개 저장소에서 (공개 저장소는 GitHub Actions 사용 시간이 무료)
+# - 데이터는 비공개 저장소(DATA_REPO)에만 저장. 타슈 이용약관 제14조(얻은 정보를 제3자에게 제공 금지) 때문에
+#   공개 저장소나 실행 기록(로그)에는 재고 숫자를 남기지 않는다 (--quiet)
+# - 6시간마다 시작해서 5시간 50분 동안 정각 기준 10분마다 저장, 1시간마다 비공개 저장소에 올림
+#
+# 필요한 설정 (저장소 Settings > Secrets and variables > Actions)
+#   Secrets  : TASHU_API_KEY    타슈 Open API 키
+#              DATA_REPO_TOKEN  비공개 저장소 하나에만 Contents 읽기/쓰기 권한을 준 fine-grained 토큰
+#   Variables: DATA_REPO        비공개 저장소 이름 (예: dongjaeLee0104/tashu-stock-data)
+name: collect-stock
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"   # UTC 0, 6, 12, 18시 = 한국 9, 15, 21, 3시
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "몇 분 동안 모을지 (테스트는 1)"
+        default: "350"
+
+concurrency:
+  group: collect-stock
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: 코드 받기
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: backend
+
+      - name: 비공개 데이터 저장소 받기
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DATA_REPO }}
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data-repo
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 필요한 패키지
+        run: pip install -q pandas python-dotenv
+
+      - name: 재고 모으기
+        working-directory: backend
+        env:
+          TASHU_API_KEY: ${{ secrets.TASHU_API_KEY }}
+        run: |
+          git -C ../data-repo config user.name "tashu-collector"
+          git -C ../data-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python collect_stock.py --out ../data-repo/stock --minutes "${{ github.event.inputs.minutes || '350' }}" --push --quiet
