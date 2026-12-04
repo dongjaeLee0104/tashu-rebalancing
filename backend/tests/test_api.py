@@ -71,3 +71,11 @@ def test_rebalance_stock_modes():
             assert r["params"]["stock"] == stock and r["moved"] <= r["params"]["budget"]
         f = c.get("/api/forecast", params={"date": "2026-10-15", "window": "am"}).json()
         assert f["items"][0]["stock"] is not None
+
+
+def test_trucks_replay():
+    r = client.get("/api/trucks", params={"date": "2026-10-15", "window": "am"}).json()
+    assert r["per_truck"] == 40 and 1 <= r["recommended"] <= 6
+    opts = r["options"]
+    assert all(o["saved_rentals"] is not None for o in opts) and r["lost_without"] > 0
+    assert opts[-1]["saved_rentals"] >= opts[0]["saved_rentals"]

@@ -21,7 +21,8 @@ class Store:
     forecasts: pd.DataFrame
     weather: pd.DataFrame
     meta: dict
-    window_fc: pd.DataFrame | None = None   # 시간대 단위 모델 예측 (있으면 우선 사용)
+    window_fc: pd.DataFrame | None = None   # 시간대 단위 모델 예측 (있으면 우선 사용). 실시간용 모델이 있으면 그것
+    window_model: str = ""                  # live: 실시간용 모델(전전달 기록 + 전날 예보) / recent: 기존 모델(어제 기록 + 관측 날씨)
     stock_profile: pd.DataFrame | None = None   # 대여소별 재고 추정 단서 (ml/src/stock_estimate.py)
 
 
@@ -33,11 +34,13 @@ def get_store() -> Store:
     fc["hour"] = fc.ts.dt.hour
     w = pd.read_parquet(ARTIFACTS_DIR / "weather.parquet")
     meta = json.loads((ARTIFACTS_DIR / "meta.json").read_text(encoding="utf-8"))
-    wpath = ARTIFACTS_DIR / "window_forecasts.parquet"
+    # 성과 검증은 실제 시연과 같은 조건(실시간용 모델)으로. 없으면 기존 시간대 모델
+    live_path, recent_path = ARTIFACTS_DIR / "window_forecasts_live.parquet", ARTIFACTS_DIR / "window_forecasts.parquet"
+    wpath, model = (live_path, "live") if live_path.exists() else (recent_path, "recent")
     wfc = pd.read_parquet(wpath) if wpath.exists() else None
     spath = ARTIFACTS_DIR / "stock_profile.parquet"
     sp = pd.read_parquet(spath) if spath.exists() else None
-    return Store(stations=st, forecasts=fc, weather=w, meta=meta, window_fc=wfc, stock_profile=sp)
+    return Store(stations=st, forecasts=fc, weather=w, meta=meta, window_fc=wfc, window_model=model if wfc is not None else "", stock_profile=sp)
 
 
 def window_rows(date: pd.Timestamp, window: str) -> pd.DataFrame | None:

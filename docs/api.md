@@ -165,4 +165,17 @@
   - 타슈 API 호출이 실패하면 `stock=live` 요청은 503, `/api/live/meta` 는 `estimated` 로 내려감
 - `/api/live/meta` 추가 항목: `stock_time`(받은 시각), `stock_total`(전체 자전거 수), `stock_empty`(빈 대여소 수)
 - 10분마다 재고 저장: `backend/collect_stock.py` → `backend/data/stock/YYYY-MM-DD.csv` (git 제외)
+- `stock=live` 의 재고는 **고른 시간대가 시작될 때의 예상 재고** = 지금 재고 + 그때까지의 예측 흐름 (`app/projection.py`).
+  응답의 `stock_basis` 에 설명 (예: "타슈 13:13 재고 + 시작까지 16.8시간 예측 흐름")
+
+## 필요한 트럭 수 `GET /api/trucks`, `GET /api/live/trucks` (12/4 추가)
+파라미터는 `/api/rebalance`, `/api/live/rebalance` 와 같고 `trucks` 만 없다. 트럭 1~6대로 계획해 보고 추천한다.
+```json
+{ "date": "2026-12-05", "window": "am", "source": "ai_safe", "recommended": 3, "per_truck": 40,
+  "options": [ { "trucks": 1, "moved": 40, "gain": 40, "total_need": 512, "route_km": 61.2, "saved_rentals": null }, ... ],
+  "lost_without": null, "stock_basis": "타슈 13:13 재고 + 시작까지 16.8시간 예측 흐름" }
+```
+- 추천: 1대 더 보내서 더 옮기는 대수(`gain`)가 트럭 1대 작업량(`per_truck`)의 절반 미만이 되기 직전
+- 성과 검증(`/api/trucks`)에서는 `saved_rentals`(실제 기록으로 살린 대여)와 `lost_without` 도 채워진다
+- `/api/meta` 에 `window_model` 추가: 성과 검증에 쓰는 모델 (`live` = 실시간과 같은 조건)
 

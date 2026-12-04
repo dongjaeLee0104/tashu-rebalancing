@@ -39,6 +39,7 @@ class Meta(BaseModel):
     windows: list[Window]
     model: ModelInfo
     risk_threshold: float
+    window_model: str = ""   # 성과 검증에 쓰는 시간대 모델: live(실시간과 같은 조건) / recent(어제 기록 사용)
 
 
 class ForecastItem(BaseModel):
@@ -66,6 +67,7 @@ class Forecast(BaseModel):
     threshold: float
     summary: ForecastSummary
     items: list[ForecastItem]
+    stock_basis: str | None = None   # 재고 숫자가 무엇인지 (실시간: 타슈 재고 + 예측 흐름)
 
 
 class HourPoint(BaseModel):
@@ -170,6 +172,7 @@ class Rebalance(BaseModel):
     route_km: list[float]
     tasks: list[Task]
     effect: dict[str, SimResult]   # none(재배치 안 함) / plan(이 계획)
+    stock_basis: str | None = None
 
 
 class ReportItem(BaseModel):
@@ -223,3 +226,24 @@ class LiveStation(BaseModel):
     id: str
     name: str
     slots: list[LiveStationSlot]
+
+
+class TruckOption(BaseModel):
+    trucks: int
+    moved: int                       # 계획상 옮기는 대수
+    gain: int                        # 1대 줄였을 때보다 더 옮기는 대수
+    total_need: int
+    route_km: float
+    saved_rentals: int | None = None   # 성과 검증에서만: 실제 기록으로 살린 대여
+
+
+class TruckAdvice(BaseModel):
+    date: str
+    window: str
+    source: str
+    recommended: int
+    per_truck: int                   # 트럭 1대 작업량 (적재량 × 왕복)
+    options: list[TruckOption]
+    lost_without: int | None = None  # 성과 검증에서만: 재배치 안 했을 때 놓친 대여
+    stock_basis: str | None = None
+

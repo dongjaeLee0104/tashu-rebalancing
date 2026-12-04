@@ -14,8 +14,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import kma, live, schemas, tashu
 from .config import CORS_ORIGINS, DEFAULT_DATE, RISK_THRESHOLD
 from .data import WINDOWS, get_store, window_forecast
+from .projection import project_stock
 from .rebalance import BASE_STOCK, Params, make_plan, reserve_for, simulate, stock_for, window_net
 from .report import monthly_report
+from .trucks import truck_options
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -63,7 +65,7 @@ def meta() -> schemas.Meta:
         dates=schemas.DateRange(**m["dates"], default=DEFAULT_DATE),
         windows=[schemas.Window(id=k, label=v[0], start=v[1], end=v[2]) for k, v in WINDOWS.items()],
         model=schemas.ModelInfo(**{k: m["model"][k] for k in ("name", "trained_until", "test_period")}),
-        risk_threshold=RISK_THRESHOLD,
+        risk_threshold=RISK_THRESHOLD, window_model=get_store().window_model,
     )
 
 
@@ -179,6 +181,25 @@ def rebalance(
     return plan_response(d, window, source, p, plan, effect)
 
 
+@app.get("/api/trucks", response_model=schemas.TruckAdvice)
+def trucks(
+    date: str = Query(DEFAULT_DATE),
+    window: WindowId = Query("am"),
+    source: PlanSource = Query("ai_safe"),
+    base_stock: int = Query(BASE_STOCK, ge=0, le=50),
+    capacity: int = Query(20, ge=1, le=60),
+    rounds: int = Query(2, ge=1, le=5),
+    stock: StockMode = Query("estimated", description=STOCK_DESC),
+) -> schemas.TruckAdvice:
+    """필요한 트럭 수 추천 (성과 검증: 트럭 수별 실제로 살린 대여도 함께)."""
+    d = parse_date(date)
+    p = Params(base_stock=base_stock, capacity=capacity, rounds=rounds, stock=stock)
+    fc = get_store().forecasts
+    est = stock_for(d, window, p, fc[fc.date == d].st.unique())
+    r = truck_options(window_net(d, window, source), p, est, reserve_for(d, window, p), sim=(d, window))
+    return schemas.TruckAdvice(date=d.date().isoformat(), window=window, source=source, per_truck=capacity * rounds, **r)
+
+
 def plan_response(d: pd.Timestamp, window: str, source: str, p: Params, plan, effect: dict) -> schemas.Rebalance:
     st = get_store().stations.set_index("st")
 
@@ -237,18 +258,24 @@ def default_live_stock() -> str:
     return "live" if tashu.available() else "estimated"
 
 
-def live_stock(mode: str | None, d: pd.Timestamp, window: str, p: Params, stations) -> tuple[dict | None, pd.Series | None]:
-    """(대여소별 재고, 빈 거치대 수). live 가 아니면 빈 거치대 제한 없음."""
+def live_stock(mode: str | None, d: pd.Timestamp, window: str, p: Params, stations
+               ) -> tuple[dict | None, pd.Series | None, str | None]:
+    """(대여소별 재고, 빈 거치대 수, 재고 설명). live 가 아니면 빈 거치대 제한 없음.
+    live: 타슈 지금 재고에 '시간대 시작까지의 예측 흐름'을 더한 예상 재고 (app/projection.py)."""
     if mode != "live":
-        return stock_for(d, window, p, stations), None
+        return stock_for(d, window, p, stations), None, None
     try:
         snap = tashu.current()
     except tashu.TashuError as e:
         raise HTTPException(503, str(e))
     stations = pd.Index(stations)
-    bikes = snap.df.bikes.reindex(stations).fillna(0).astype(int)   # 목록에 없는 대여소는 0대
-    room = (snap.capacity.reindex(stations) - bikes).clip(lower=0)  # 거치대 크기를 모르면 NaN = 제한 없음
-    return bikes.to_dict(), room
+    now_bikes = snap.df.bikes.reindex(stations).fillna(0).astype(int)   # 목록에 없는 대여소는 0대
+    cap = snap.capacity.reindex(stations)
+    bikes, ahead = project_stock(now_bikes, snap.ts, d, window, live.live_forecast()["pred"])
+    room = (cap - bikes).clip(lower=0)                                  # 거치대 크기를 모르면 NaN = 제한 없음
+    basis = (f"타슈 {snap.ts:%H:%M} 재고 + 시작까지 {ahead:g}시간 예측 흐름" if ahead > 0
+             else f"타슈 {snap.ts:%H:%M} 재고 (이미 시작한 시간대)")
+    return bikes.to_dict(), room, basis
 
 
 @app.get("/api/live/meta", response_model=schemas.LiveMeta)
@@ -286,7 +313,7 @@ def live_forecast(
 ) -> schemas.Forecast:
     d, sel = live_slot(date, window)
     mode = stock or default_live_stock()
-    est, _ = live_stock(mode, d, window, Params(stock=mode), sel.index)
+    est, _, basis = live_stock(mode, d, window, Params(stock=mode), sel.index)
     risk = np.where(sel.pred_net >= threshold, "shortage", np.where(sel.pred_net <= -threshold, "surplus", "normal"))
     items = [
         schemas.ForecastItem(id=st, pred_rentals=round(float(r.pred_rentals), 2), pred_returns=round(float(r.pred_returns), 2),
@@ -295,7 +322,8 @@ def live_forecast(
     ]
     summary = schemas.ForecastSummary(shortage=int((risk == "shortage").sum()), surplus=int((risk == "surplus").sum()),
                                       pred_total_rentals=round(float(sel.pred_rentals.sum()), 1))
-    return schemas.Forecast(date=d.date().isoformat(), window=window, threshold=threshold, summary=summary, items=items)
+    return schemas.Forecast(date=d.date().isoformat(), window=window, threshold=threshold, summary=summary, items=items,
+                            stock_basis=basis)
 
 
 @app.get("/api/live/stations/{station_id}", response_model=schemas.LiveStation)
@@ -332,6 +360,30 @@ def live_rebalance(
     mode = stock or default_live_stock()
     p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds, stock=mode)
     need = sel.pred_net_q70 if source == "ai_safe" else sel.pred_net
-    s0, room = live_stock(mode, d, window, p, sel.index)
+    s0, room, basis = live_stock(mode, d, window, p, sel.index)
     plan = make_plan((need, sel.pred_net), p, s0, reserve_for(d, window, p), room)
-    return plan_response(d, window, source, p, plan, {})
+    r = plan_response(d, window, source, p, plan, {})
+    r.stock_basis = basis
+    return r
+
+
+@app.get("/api/live/trucks", response_model=schemas.TruckAdvice)
+def live_trucks(
+    date: str = Query(...),
+    window: LiveWindow = Query("am"),
+    source: LiveSource = Query("ai_safe"),
+    base_stock: int = Query(BASE_STOCK, ge=0, le=50),
+    capacity: int = Query(20, ge=1, le=60),
+    rounds: int = Query(2, ge=1, le=5),
+    stock: LiveStockMode | None = Query(None, description=LIVE_STOCK_DESC),
+) -> schemas.TruckAdvice:
+    """실시간 필요한 트럭 수 추천: 트럭을 1대씩 늘려 계획해 보고, 더 늘려도 별로 더 못 옮기면 멈춘다."""
+    d, sel = live_slot(date, window)
+    mode = stock or default_live_stock()
+    p = Params(base_stock=base_stock, capacity=capacity, rounds=rounds, stock=mode)
+    need = sel.pred_net_q70 if source == "ai_safe" else sel.pred_net
+    s0, room, basis = live_stock(mode, d, window, p, sel.index)
+    r = truck_options((need, sel.pred_net), p, s0, reserve_for(d, window, p), room)
+    return schemas.TruckAdvice(date=d.date().isoformat(), window=window, source=source, per_truck=capacity * rounds,
+                               stock_basis=basis, **r)
+

@@ -73,6 +73,18 @@ def test_live_stock(client, monkeypatch):
     assert got.max() <= 1                                     # 빈 거치대(1)보다 많이 채우지 않음
 
 
+def test_live_trucks(client, monkeypatch):
+    sel = live.slot(pd.Timestamp(DATES[0]), "pm")
+    snap = fake_snapshot(sel)
+    monkeypatch.setattr(tashu, "available", lambda: True)
+    monkeypatch.setattr(tashu, "current", lambda: snap)
+    r = client.get("/api/live/trucks", params={"date": DATES[0], "window": "pm"}).json()
+    moved = [o["moved"] for o in r["options"]]
+    assert len(moved) == 6 and moved == sorted(moved) and 1 <= r["recommended"] <= 6
+    assert r["stock_basis"].startswith("타슈 05:30 재고")      # 05:30 → 16시: 낮 시간대 흐름까지 반영
+    assert r["options"][0]["saved_rentals"] is None
+
+
 def test_live_stock_error(client, monkeypatch):
     def boom():
         raise tashu.TashuError("타슈 API 호출 실패: URLError")

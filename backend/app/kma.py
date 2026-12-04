@@ -102,18 +102,25 @@ def to_hourly(items: list[dict]) -> pd.DataFrame:
 
 
 def to_windows(hourly: pd.DataFrame) -> pd.DataFrame:
-    """모델과 같은 방식으로 시간대별 집계 (시간대 전체가 예보에 있는 경우만)."""
+    """모델과 같은 방식으로 시간대별 집계 (시간대 전체가 예보에 있는 경우만).
+    단, 첫날(오늘) 이미 진행 중인 시간대는 남은 시간만 있어도 쓴다: 강수·적설 합은 시간 비율로 늘린다.
+    (오늘 남은 흐름을 예측해야 내일 시간대 시작 때 재고를 예상할 수 있다, app/projection.py)"""
     h = hourly.copy()
     h["date"] = h.ts.dt.normalize()
+    first = h.date.min()
     rows = []
     for (date, ), g in h.groupby(["date"]):
         for win, (s, e) in WINDOWS.items():
             x = g[(g.ts.dt.hour >= s) & (g.ts.dt.hour < e)]
+            scale = 1.0
             if len(x) < e - s:
-                continue
+                rest = x.ts.dt.hour.min() if len(x) else e
+                if not (date == first and len(x) and len(x) == e - rest):   # 오늘 진행 중이고 남은 시간이 다 있을 때만
+                    continue
+                scale = (e - s) / len(x)
             rows.append({"date": date.date().isoformat(), "window": win,
-                         "temp": x.temp.mean(), "feels_like": x.feels_like.mean(), "precip": x.precip.sum(),
-                         "precip_max": x.precip.max(), "snowfall": x.snowfall.sum(), "humidity": x.humidity.mean(),
+                         "temp": x.temp.mean(), "feels_like": x.feels_like.mean(), "precip": x.precip.sum() * scale,
+                         "precip_max": x.precip.max(), "snowfall": x.snowfall.sum() * scale, "humidity": x.humidity.mean(),
                          "wind": x.wind.mean(), "pop_max": x["pop"].max()})
     return pd.DataFrame(rows)
 

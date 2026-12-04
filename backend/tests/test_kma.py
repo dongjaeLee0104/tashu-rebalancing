@@ -1,6 +1,8 @@
 """기상청 단기예보 변환 테스트 (네트워크 없이)."""
 from datetime import datetime
 
+import pandas as pd
+
 from fastapi.testclient import TestClient
 
 from app import kma
@@ -46,6 +48,17 @@ def test_to_windows_units():
     w = kma.to_windows(h)
     assert list(w.window) == ["am"]                         # 낮·퇴근은 예보 시간이 모자라 제외
     assert w.precip.iloc[0] == 0.5 and w.pop_max.iloc[0] == 30
+
+
+def test_today_partial_window():
+    """오늘 진행 중인 시간대(낮 13~15시만 남음)는 남은 시간으로 쓰고, 내일 일부만 있는 시간대는 뺀다."""
+    ts = pd.date_range("2026-12-04 13:00", periods=4, freq="h").append(pd.date_range("2026-12-05 06:00", periods=2, freq="h"))
+    h = pd.DataFrame({"ts": ts, "temp": 5.0, "feels_like": 3.0, "precip": 1.0, "snowfall": 0.0, "humidity": 50.0,
+                      "wind": 5.0, "pop": 40})
+    w = kma.to_windows(h)
+    assert list(zip(w.date, w.window)) == [("2026-12-04", "day")]   # 퇴근은 16시 1시간뿐이라 제외
+    day = w[w.window == "day"].iloc[0]
+    assert day.precip == 6.0                                      # 3시간 3mm → 6시간 기준 6mm
 
 
 def test_endpoint_without_key(monkeypatch):
