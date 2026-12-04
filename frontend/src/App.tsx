@@ -35,7 +35,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [tab, setTab] = useState<'risk' | 'plan' | 'report'>('risk')
-  const [planParams, setPlanParams] = useState<PlanParams>({ base_stock: 5, trucks: 2, capacity: 20, rounds: 2, stock: 'estimated' })
+  const [planParams, setPlanParams] = useState<PlanParams>({ base_stock: 2, trucks: 2, capacity: 20, rounds: 2, stock: 'estimated' })
   const [planSource, setPlanSource] = useState<PlanSource>('ai_safe')
   const [plan, setPlan] = useState<Rebalance | null>(null)
   const [planLoading, setPlanLoading] = useState(false)
@@ -45,6 +45,7 @@ export default function App() {
   const live = mode === 'live'
   const date = live ? liveDate : replayDate
   const win: WindowId = live ? liveWin : replayWin
+  const liveStock = planParams.stock === 'live' && liveMeta?.stock_mode !== 'live' ? 'estimated' : planParams.stock
 
   // 처음 한 번: 대여소, 성과 검증용 기간, 실시간 예보
   useEffect(() => {
@@ -59,6 +60,7 @@ export default function App() {
     api.liveMeta()
       .then((m) => {
         setLiveMeta(m)
+        if (m.stock_mode === 'live') setPlanParams((p) => ({ ...p, stock: 'live' }))
         if (m.slots.length) {
           setLiveDate(m.slots[0].date)
           setLiveWin(m.slots[0].window)
@@ -96,19 +98,19 @@ export default function App() {
     if (!date) return
     setLoading(true)
     const req = live
-      ? api.liveForecast(date, liveWin, threshold).then((f) => { setForecast(f); setWeather(null) })
+      ? api.liveForecast(date, liveWin, threshold, liveStock).then((f) => { setForecast(f); setWeather(null) })
       : Promise.all([api.forecast(date, replayWin, threshold), api.weather(date)]).then(([f, w]) => { setForecast(f); setWeather(w) })
     req.then(() => setError(null)).catch((e) => setError(e.message)).finally(() => setLoading(false))
-  }, [live, date, liveWin, replayWin, threshold])
+  }, [live, date, liveWin, replayWin, threshold, liveStock])
 
   // 재배치 탭
   useEffect(() => {
     if (!date || tab !== 'plan') return
     if (live && planSource !== 'ai_safe' && planSource !== 'ai') return
     setPlanLoading(true)
-    const req = live ? api.liveRebalance(date, liveWin, planSource, planParams) : api.rebalance(date, replayWin, planSource, planParams)
+    const req = live ? api.liveRebalance(date, liveWin, planSource, { ...planParams, stock: liveStock }) : api.rebalance(date, replayWin, planSource, planParams)
     req.then(setPlan).catch((e) => setError(e.message)).finally(() => setPlanLoading(false))
-  }, [live, date, liveWin, replayWin, planSource, planParams, tab])
+  }, [live, date, liveWin, replayWin, planSource, planParams, liveStock, tab])
 
   // 효과 리포트 탭 (성과 검증 모드만)
   useEffect(() => {
@@ -205,8 +207,9 @@ export default function App() {
       {live && liveMeta && (
         <div className="banner info">
           <b>실시간</b> · 날씨: {liveMeta.weather_source} ({liveMeta.weather_base_time} 발표) · 이용 기록: 공개 데이터 {liveMeta.data_until}까지
-          · 재고: {liveMeta.stock_mode === 'live' ? '타슈 실시간 재고'
-            : planParams.stock === 'estimated' ? '과거 기록으로 추정 (타슈 실시간 재고 연결 전)' : `모든 대여소 ${planParams.base_stock}대로 가정`}
+          · 재고: {liveStock === 'live'
+            ? `타슈 실시간 (${liveMeta.stock_time?.slice(11)} 기준, 자전거 ${liveMeta.stock_total?.toLocaleString()}대, 빈 대여소 ${liveMeta.stock_empty}곳)`
+            : liveStock === 'estimated' ? `과거 기록으로 추정 (평균 ${planParams.base_stock}대)` : `모든 대여소 ${planParams.base_stock}대로 가정`}
         </div>
       )}
       {!live && <div className="banner replay"><b>성과 검증</b> · 모델이 학습하지 않은 기간을 "오늘"처럼 재생해, 예측과 재배치 효과를 실제 기록으로 확인합니다.</div>}
@@ -230,7 +233,7 @@ export default function App() {
             {!live && <button className={tab === 'report' ? 'on' : ''} onClick={() => setTab('report')}>효과 리포트</button>}
           </div>
           {tab === 'plan' && (
-            <PlanPanel live={live} plan={plan} loading={planLoading} params={planParams} source={planSource}
+            <PlanPanel live={live} liveStock={liveMeta?.stock_mode === 'live'} plan={plan} loading={planLoading} params={planParams} source={planSource}
               onParams={setPlanParams} onSource={setPlanSource} onSelect={setSelected} />
           )}
           {tab === 'report' && !live && <ReportPanel report={report} loading={reportLoading} windowLabel={curWin?.label ?? ''} />}
@@ -270,7 +273,8 @@ export default function App() {
               onClose={() => setSelected(null)} />
           )}
           {tab === 'risk' && forecast && (
-            <RiskList items={forecast.items} stations={stationMap} selected={selected} onSelect={setSelected} />
+            <RiskList items={forecast.items} stations={stationMap} selected={selected} onSelect={setSelected}
+              stockTitle={live && liveStock === 'live' ? `타슈 실시간 재고 (${liveMeta?.stock_time?.slice(11)} 기준)` : undefined} />
           )}
           <p className="note">
             {live

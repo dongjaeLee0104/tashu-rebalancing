@@ -204,7 +204,10 @@ class LiveMeta(BaseModel):
     slots: list[LiveSlot]    # 예보가 있는 날짜·시간대
     weather: list[ForecastWindow]
     risk_threshold: float
-    stock_mode: str          # assumed: 재고 가정값 / live: 타슈 실시간 재고
+    stock_mode: str          # live: 타슈 실시간 재고 / estimated: 과거 기록으로 추정 / assumed: 가정값
+    stock_time: str | None = None    # live 일 때 재고를 받은 시각
+    stock_total: int | None = None   # live 일 때 전체 자전거 수
+    stock_empty: int | None = None   # live 일 때 빈 대여소 수
 
 
 class LiveStationSlot(BaseModel):

@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
-from app import live
+from app import live, tashu
 from app.main import app
 
 pytestmark = pytest.mark.skipif(not live.available(), reason="실시간 모델 파일 없음")
@@ -17,6 +17,7 @@ def fake_weather(monkeypatch):
              "precip_max": 3.0 if d == DATES[1] else 0.0, "snowfall": 0.0, "humidity": 60.0, "wind": 8.0, "pop_max": 30.0}
             for d in DATES for w in ("am", "day", "pm")]
     monkeypatch.setattr(live, "weather_forecast", lambda: {"source": "테스트", "base_time": "2026-12-03 23:00", "windows": rows})
+    monkeypatch.setattr(tashu, "available", lambda: False)   # 기본은 타슈 API 없이 (네트워크 안 씀)
     live._cache.clear()
     yield
     live._cache.clear()
@@ -47,6 +48,40 @@ def test_station_and_rebalance(client):
     assert len(st["slots"]) == 6
     r = client.get("/api/live/rebalance", params={"date": DATES[0], "window": "am", "trucks": 2}).json()
     assert 0 < r["moved"] <= r["params"]["budget"] and r["effect"] == {}
+
+
+def fake_snapshot(sel: pd.DataFrame) -> tashu.Snapshot:
+    """보낼 곳(순유입 예측)은 10대·거치대 10, 나머지는 0대·거치대 1 → 어디도 1대 넘게 받으면 안 된다."""
+    give = sel.pred_net <= -1
+    df = pd.DataFrame({"bikes": give.map({True: 10, False: 0}), "capacity": give.map({True: 10.0, False: 1.0}),
+                       "name": "x", "lat": 36.35, "lon": 127.38}, index=sel.index)
+    return tashu.Snapshot(pd.Timestamp("2026-12-04 05:30", tz="Asia/Seoul").to_pydatetime(), df)
+
+
+def test_live_stock(client, monkeypatch):
+    sel = live.slot(pd.Timestamp(DATES[0]), "am")
+    snap = fake_snapshot(sel)
+    monkeypatch.setattr(tashu, "available", lambda: True)
+    monkeypatch.setattr(tashu, "current", lambda: snap)
+    m = client.get("/api/live/meta").json()
+    assert m["stock_mode"] == "live" and m["stock_time"] == "2026-12-04 05:30" and m["stock_total"] == int(snap.df.bikes.sum())
+    f = client.get("/api/live/forecast", params={"date": DATES[0], "window": "am"}).json()
+    assert {i["id"]: i["stock"] for i in f["items"]} == snap.stock
+    r = client.get("/api/live/rebalance", params={"date": DATES[0], "window": "am", "trucks": 4}).json()
+    assert r["params"]["stock"] == "live" and r["moved"] > 0
+    got = pd.DataFrame([{"dst": t["dst"]["id"], "bikes": t["bikes"]} for t in r["tasks"]]).groupby("dst").bikes.sum()
+    assert got.max() <= 1                                     # 빈 거치대(1)보다 많이 채우지 않음
+
+
+def test_live_stock_error(client, monkeypatch):
+    def boom():
+        raise tashu.TashuError("타슈 API 호출 실패: URLError")
+    monkeypatch.setattr(tashu, "available", lambda: True)
+    monkeypatch.setattr(tashu, "current", boom)
+    assert client.get("/api/live/meta").json()["stock_mode"] == "estimated"     # 화면은 추정 재고로 계속
+    r = client.get("/api/live/rebalance", params={"date": DATES[0], "window": "am", "stock": "live"})
+    assert r.status_code == 503
+    assert client.get("/api/live/rebalance", params={"date": DATES[0], "window": "am", "stock": "estimated"}).status_code == 200
 
 
 def test_out_of_range(client):

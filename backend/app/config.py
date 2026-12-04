@@ -14,3 +14,5 @@ RISK_THRESHOLD = float(os.getenv("RISK_THRESHOLD", "4"))
 DEFAULT_DATE = os.getenv("DEFAULT_DATE", "2026-10-15")
 # 기상청 단기예보 API 키 (공공데이터포털). 인코딩된 키를 그대로 넣어도 된다
 KMA_API_KEY = os.getenv("KMA_API_KEY", "").strip()
+# 타슈 Open API 키 (타슈 앱 > 자전거정보 > OpenAPI). 실시간 재고
+TASHU_API_KEY = os.getenv("TASHU_API_KEY", "").strip()

@@ -12,8 +12,9 @@
   - estimated(기본): 과거 기록으로 대여소별 '보통 시간대 시작 때 재고'를 추정해 전체 자전거를 나눠 준다
       (estimated_stock, 단서는 ml/src/stock_estimate.py). 실제 기록을 '모두 5대'보다 약 80% 더 잘 설명함
   - uniform: 모든 대여소 동일(base_stock)
-  base_stock 은 '대여소당 평균 재고' (자전거 6,406대 ÷ 대여소 1,404곳 ≈ 4.6대 → 기본 5대).
-  타슈 Open API 키가 생기면 실제 재고(dict)를 넘겨주면 된다.
+  base_stock 은 '대여소당 평균 재고' (타슈 실시간 확인 ≈ 2대 → 기본 2대, BASE_STOCK).
+  - live(실시간 모드): 타슈 Open API 의 현재 자전거 수 (app/tashu.py). 거치대 크기도 함께 받아
+      '채울 수 있는 대수 ≤ 거치대 − 현재 재고' 로 제한한다 (make_plan 의 room).
 
 효과 시뮬레이션 (재생 모드에서만 가능: 실제 대여·반납 기록이 있으므로)
   시간대 동안 1시간 단위로 재고를 굴려서 '자전거가 없어 못 빌린 건수(놓친 대여)'를 센다.
@@ -34,14 +35,19 @@ ROAD_FACTOR = 1.3  # 직선거리 → 도로거리 보정
 K_NEAREST = 8      # 필요한 대여소마다 가까운 후보 몇 곳까지 고려할지
 
 
+# 대여소당 평균 재고. 타슈 실시간 API로 확인한 값: 2026-12-04 자전거 약 2,700대 ÷ 대여소 1,376곳 ≈ 2대
+# (빈 대여소 46%). 예전 가정 5대(전체 자전거 6,406대 기준)는 실제 거리에 나와 있는 수보다 훨씬 많았다.
+BASE_STOCK = 2
+
+
 @dataclass
 class Params:
-    base_stock: int = 5
+    base_stock: int = BASE_STOCK
     trucks: int = 2
     capacity: int = 20
     rounds: int = 2
-    buffer: int = 1
-    stock: str = "estimated"   # estimated(추정 분배) / uniform(모두 같게)
+    buffer: int = 0          # 예측보다 더 채울 여유분. 자전거가 적을 때(평균 2대) 1이면 보낼 곳이 거의 사라져 0으로 (docs/experiments.md)
+    stock: str = "estimated"   # live(타슈 실시간 재고) / estimated(추정 분배) / uniform(모두 같게)
 
     @property
     def budget(self) -> int:
@@ -75,6 +81,8 @@ SAFE_Q = 70  # '넉넉한' 계획에 쓸 분위수 (실험으로 정함)
 # 재고 추정 규칙 (2026-07~09로 고르고 10월로 확인, docs/experiments.md)
 #   대여소 몫 = max(최소로 있었어야 할 대수, 앞 시간에 쌓인 대수)의 최근 8주 90% 분위수 + 0.5
 STOCK_Q, STOCK_PRIOR = 90, 0.5
+# 보내는 대여소에 남겨 둘 대수의 분위수. 평균 5대 가정에선 90%가 좋았지만 실제 수준(2대)에선 보낼 곳이 사라져 70%로
+RESERVE_Q = 70
 
 
 def estimated_stock(date: pd.Timestamp, window: str, stations, avg: float) -> dict[str, int]:
@@ -103,16 +111,16 @@ def stock_for(date: pd.Timestamp, window: str, params: "Params", stations) -> di
 
 
 def reserve_for(date: pd.Timestamp, window: str, params: "Params") -> pd.Series | None:
-    """추정 재고일 때, 보내는 대여소에 남겨 둘 대수 = 그 대여소가 시간대 중간에 보통 필요한 최대 대수(최근 8주 90%).
+    """보내는 대여소에 남겨 둘 대수 = 그 대여소가 시간대 중간에 보통 필요한 최대 대수(최근 8주 70%, RESERVE_Q).
     순유출 합계만 보면 '처음엔 빠져나가고 나중에 반납되는' 대여소에서 자전거를 가져가 손해가 났다 (docs/experiments.md)."""
     prof = get_store().stock_profile
-    if params.stock != "estimated" or prof is None:
+    if params.stock not in ("estimated", "live") or prof is None:
         return None
     want = (date.to_period("M") - 1).start_time
     cutoffs = prof.cutoff.unique()
     c = max([x for x in cutoffs if x <= want], default=min(cutoffs))
     g = prof[(prof.cutoff == c) & (prof.window == ("am" if window == "all" else window))]
-    return g.set_index("st")[f"need_q{STOCK_Q}"]
+    return g.set_index("st")[f"need_q{RESERVE_Q}"]
 
 
 def window_net(date: pd.Timestamp, window: str, source: str) -> tuple[pd.Series, pd.Series]:
@@ -150,8 +158,9 @@ def window_net(date: pd.Timestamp, window: str, source: str) -> tuple[pd.Series,
 
 
 def make_plan(net: pd.Series | tuple[pd.Series, pd.Series], params: Params, stock: dict[str, int] | None = None,
-              reserve: pd.Series | None = None) -> Plan:
-    """reserve: 대여소별로 시간대 중간에 필요할 수 있어 남겨 둘 대수 (보낼 수 있는 대수에서 뺀다)."""
+              reserve: pd.Series | None = None, room: pd.Series | None = None) -> Plan:
+    """reserve: 대여소별로 시간대 중간에 필요할 수 있어 남겨 둘 대수 (보낼 수 있는 대수에서 뺀다).
+    room: 대여소별 빈 거치대 수 (거치대 − 현재 재고). 주면 그보다 많이 채우지 않는다."""
     need_net, net = net if isinstance(net, tuple) else (net, net)
     st = get_store().stations.set_index("st")
     net = net[net.index.isin(st.index)]
@@ -160,6 +169,8 @@ def make_plan(net: pd.Series | tuple[pd.Series, pd.Series], params: Params, stoc
 
     need = np.ceil(need_net + params.buffer - s0).clip(lower=0).astype(int)
     need[need_net < 1] = 0                     # 빠져나갈 예측이 없는 곳은 여유분 때문에 채우지 않는다 (먼 외곽에 1대씩 보내는 낭비 방지)
+    if room is not None:
+        need = np.minimum(need, room.reindex(need.index).fillna(np.inf)).astype(int)
     keep = reserve.reindex(net.index).fillna(0) if reserve is not None else 0
     give = np.floor(s0 - net.clip(lower=0) - params.buffer - keep).clip(lower=0).astype(int)
     give = give[(net <= -1) & (give > 0)]      # 자전거가 쌓일 곳에서만 가져온다

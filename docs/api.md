@@ -87,7 +87,7 @@
   - `ai_hourly`: 1시간 모델 예측을 시간대로 합산 (첫 버전)
   - `base`: 평균 방식
   - `actual`: 실제값 (상한 비교용)
-- `base_stock`: 대여소당 현재 재고 가정. 타슈 Open API 연결 후에는 실제 재고로 대체 예정
+- `base_stock`: 대여소당 평균 재고 (기본 2대 = 타슈 실시간 확인값). 실시간 모드의 `stock=live` 에서는 쓰지 않음
 ```json
 {
   "date": "2026-10-15", "window": "am", "source": "ai_safe",
@@ -137,7 +137,7 @@
 기상청 예보 + 실시간용 모델로 **오늘 이후** 예측한다. 예측에는 그 시점에 실제로 구할 수 있는 정보만 쓴다.
 - 이용 기록: 공개 데이터 끝(`data_until`, 현재 2026-10-31)까지. 규칙은 '전전달 말까지'
 - 날씨: 기상청 단기예보 (키가 없거나 오류면 Open-Meteo 예보로 대신)
-- 재고: 타슈 Open API 연결 전이라 모든 대여소 `base_stock`대 가정 (`stock_mode: "assumed"`)
+- 재고: 타슈 Open API 의 현재 자전거 수 (`stock_mode: "live"`, 2분 캐시). 키가 없거나 API가 안 되면 과거 기록으로 추정 (`estimated`)
 - 아직 일어나지 않은 일이라 실제값(`actual_*`)은 `null`, 재배치 효과(`effect`)는 비어 있음
 - 예측은 20분 캐시 (첫 호출 10~20초)
 
@@ -156,3 +156,13 @@
 - `uniform`: 모든 대여소 `base_stock`대
 - `/api/forecast`, `/api/live/forecast` 의 각 대여소에 `stock`(시간대 시작 때 추정 재고, 평균 5대 기준)이 추가됨
 - `/api/live/meta` 의 `stock_mode`는 `estimated`
+
+## 타슈 실시간 재고 (`stock=live`, 12/4 추가)
+- `/api/live/forecast`, `/api/live/rebalance` 에 `stock=live|estimated|uniform`. 생략하면 키가 있을 때 `live`, 없으면 `estimated`
+- `live`: 타슈 Open API(`app/tashu.py`) 의 대여소별 현재 자전거 수. 목록에 없는 대여소는 0대
+  - 거치대 크기(`name_cn` 끝의 `/ 10`)로 '빈 거치대 = 거치대 − 현재 재고' 를 구해, 그보다 많이 채우지 않는다
+  - '지금' 재고라서, 내일 시간대를 고르면 그 사이 흐름은 반영되지 않는다
+  - 타슈 API 호출이 실패하면 `stock=live` 요청은 503, `/api/live/meta` 는 `estimated` 로 내려감
+- `/api/live/meta` 추가 항목: `stock_time`(받은 시각), `stock_total`(전체 자전거 수), `stock_empty`(빈 대여소 수)
+- 10분마다 재고 저장: `backend/collect_stock.py` → `backend/data/stock/YYYY-MM-DD.csv` (git 제외)
+

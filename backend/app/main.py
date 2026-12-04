@@ -11,10 +11,10 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import kma, live, schemas
+from . import kma, live, schemas, tashu
 from .config import CORS_ORIGINS, DEFAULT_DATE, RISK_THRESHOLD
 from .data import WINDOWS, get_store, window_forecast
-from .rebalance import Params, make_plan, reserve_for, simulate, stock_for, window_net
+from .rebalance import BASE_STOCK, Params, make_plan, reserve_for, simulate, stock_for, window_net
 from .report import monthly_report
 
 @asynccontextmanager
@@ -35,6 +35,7 @@ app.add_middleware(
 
 WindowId = Literal["am", "day", "pm", "all"]
 StockMode = Literal["estimated", "uniform"]
+LiveStockMode = Literal["live", "estimated", "uniform"]
 STOCK_DESC = "estimated: 과거 기록으로 대여소별 재고 추정 / uniform: 모든 대여소 같게"
 
 
@@ -163,7 +164,7 @@ def rebalance(
     date: str = Query(DEFAULT_DATE),
     window: WindowId = Query("am"),
     source: PlanSource = Query("ai_safe", description="ai_safe: AI(넉넉하게) / ai: AI 시간대 모델 / ai_hourly: AI 1시간 모델 / base: 평균 방식 / actual: 실제(상한)"),
-    base_stock: int = Query(5, ge=0, le=50, description="대여소당 평균 재고 (실시간 API 연결 전)"),
+    base_stock: int = Query(BASE_STOCK, ge=0, le=50, description="대여소당 평균 재고"),
     trucks: int = Query(2, ge=1, le=10),
     capacity: int = Query(20, ge=1, le=60, description="트럭 1대 적재량"),
     rounds: int = Query(2, ge=1, le=5, description="트럭당 왕복 횟수"),
@@ -201,7 +202,7 @@ def plan_response(d: pd.Timestamp, window: str, source: str, p: Params, plan, ef
 @app.get("/api/report", response_model=schemas.Report)
 def report(
     window: WindowId = Query("am"),
-    base_stock: int = Query(5, ge=0, le=50),
+    base_stock: int = Query(BASE_STOCK, ge=0, le=50),
     trucks: int = Query(2, ge=1, le=10),
     capacity: int = Query(20, ge=1, le=60),
     rounds: int = Query(2, ge=1, le=5),
@@ -212,7 +213,9 @@ def report(
 
 
 # ---- 실시간 모드 ----
-# 기상청 예보 + 실시간용 모델(이용 기록은 공개 데이터 끝까지)로 오늘 이후 예측. 재고는 타슈 API 연결 전이라 가정값.
+# 기상청 예보 + 실시간용 모델(이용 기록은 공개 데이터 끝까지)로 오늘 이후 예측.
+# 재고: 타슈 Open API 키가 있으면 현재 자전거 수(live), 없으면 과거 기록으로 추정(estimated).
+LIVE_STOCK_DESC = "live: 타슈 실시간 재고 (기본, 키가 있을 때) / estimated: 과거 기록으로 추정 / uniform: 모두 같게"
 LiveWindow = Literal["am", "day", "pm"]
 LiveSource = Literal["ai_safe", "ai"]
 
@@ -230,6 +233,24 @@ def live_slot(date: str, window: str) -> tuple[pd.Timestamp, pd.DataFrame]:
     return d, sel
 
 
+def default_live_stock() -> str:
+    return "live" if tashu.available() else "estimated"
+
+
+def live_stock(mode: str | None, d: pd.Timestamp, window: str, p: Params, stations) -> tuple[dict | None, pd.Series | None]:
+    """(대여소별 재고, 빈 거치대 수). live 가 아니면 빈 거치대 제한 없음."""
+    if mode != "live":
+        return stock_for(d, window, p, stations), None
+    try:
+        snap = tashu.current()
+    except tashu.TashuError as e:
+        raise HTTPException(503, str(e))
+    stations = pd.Index(stations)
+    bikes = snap.df.bikes.reindex(stations).fillna(0).astype(int)   # 목록에 없는 대여소는 0대
+    room = (snap.capacity.reindex(stations) - bikes).clip(lower=0)  # 거치대 크기를 모르면 NaN = 제한 없음
+    return bikes.to_dict(), room
+
+
 @app.get("/api/live/meta", response_model=schemas.LiveMeta)
 def live_meta() -> schemas.LiveMeta:
     if not live.available():
@@ -241,8 +262,19 @@ def live_meta() -> schemas.LiveMeta:
         weather_source=r["weather"]["source"], weather_base_time=r["weather"]["base_time"],
         slots=[schemas.LiveSlot(**x) for x in r["slots"]],
         weather=[schemas.ForecastWindow(**w) for w in r["weather"]["windows"]],
-        risk_threshold=RISK_THRESHOLD, stock_mode="estimated" if get_store().stock_profile is not None else "assumed",
+        risk_threshold=RISK_THRESHOLD, **stock_meta(),
     )
+
+
+def stock_meta() -> dict:
+    if tashu.available():
+        try:
+            snap = tashu.current()
+            return {"stock_mode": "live", "stock_time": snap.ts.strftime("%Y-%m-%d %H:%M"),
+                    "stock_total": int(snap.df.bikes.sum()), "stock_empty": int((snap.df.bikes == 0).sum())}
+        except tashu.TashuError:
+            pass   # 타슈 API가 안 되면 추정 재고로
+    return {"stock_mode": "estimated" if get_store().stock_profile is not None else "assumed"}
 
 
 @app.get("/api/live/forecast", response_model=schemas.Forecast)
@@ -250,9 +282,11 @@ def live_forecast(
     date: str = Query(..., description="예측할 날짜 (YYYY-MM-DD, 예보가 있는 날)"),
     window: LiveWindow = Query("am"),
     threshold: float = Query(RISK_THRESHOLD, gt=0),
+    stock: LiveStockMode | None = Query(None, description=LIVE_STOCK_DESC),
 ) -> schemas.Forecast:
     d, sel = live_slot(date, window)
-    est = stock_for(d, window, Params(), sel.index)
+    mode = stock or default_live_stock()
+    est, _ = live_stock(mode, d, window, Params(stock=mode), sel.index)
     risk = np.where(sel.pred_net >= threshold, "shortage", np.where(sel.pred_net <= -threshold, "surplus", "normal"))
     items = [
         schemas.ForecastItem(id=st, pred_rentals=round(float(r.pred_rentals), 2), pred_returns=round(float(r.pred_returns), 2),
@@ -286,15 +320,18 @@ def live_rebalance(
     date: str = Query(...),
     window: LiveWindow = Query("am"),
     source: LiveSource = Query("ai_safe", description="ai_safe: 넉넉하게(70%) / ai: 평균 예측"),
-    base_stock: int = Query(5, ge=0, le=50, description="대여소당 평균 재고 (타슈 실시간 재고 연결 전)"),
+    base_stock: int = Query(BASE_STOCK, ge=0, le=50, description="대여소당 평균 재고 (estimated/uniform 일 때만)"),
     trucks: int = Query(2, ge=1, le=10),
     capacity: int = Query(20, ge=1, le=60),
     rounds: int = Query(2, ge=1, le=5),
-    stock: StockMode = Query("estimated", description=STOCK_DESC),
+    stock: LiveStockMode | None = Query(None, description=LIVE_STOCK_DESC),
 ) -> schemas.Rebalance:
-    """실시간 재배치 추천. 아직 일어나지 않은 일이라 효과 시뮬레이션(effect)은 비어 있다."""
+    """실시간 재배치 추천. 아직 일어나지 않은 일이라 효과 시뮬레이션(effect)은 비어 있다.
+    live 재고는 '지금' 자전거 수다. 내일 시간대를 고르면 그 사이 흐름은 반영되지 않는다."""
     d, sel = live_slot(date, window)
-    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds, stock=stock)
+    mode = stock or default_live_stock()
+    p = Params(base_stock=base_stock, trucks=trucks, capacity=capacity, rounds=rounds, stock=mode)
     need = sel.pred_net_q70 if source == "ai_safe" else sel.pred_net
-    plan = make_plan((need, sel.pred_net), p, stock_for(d, window, p, sel.index), reserve_for(d, window, p))
+    s0, room = live_stock(mode, d, window, p, sel.index)
+    plan = make_plan((need, sel.pred_net), p, s0, reserve_for(d, window, p), room)
     return plan_response(d, window, source, p, plan, {})

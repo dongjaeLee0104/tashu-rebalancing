@@ -54,14 +54,14 @@ export interface Weather {
 export type PlanSource = 'ai_safe' | 'ai' | 'ai_hourly' | 'base' | 'actual'
 export type ReportKey = 'none' | PlanSource
 
-export type StockMode = 'estimated' | 'uniform'
+export type StockMode = 'live' | 'estimated' | 'uniform'
 
 export interface PlanParams {
   base_stock: number   // 대여소당 평균 재고
   trucks: number
   capacity: number
   rounds: number
-  stock: StockMode     // estimated: 과거 기록으로 대여소별 추정 / uniform: 모두 같게
+  stock: StockMode     // live: 타슈 실시간 재고(실시간 모드만) / estimated: 과거 기록으로 추정 / uniform: 모두 같게
 }
 
 export interface StationRef {
@@ -143,6 +143,9 @@ export interface LiveMeta {
   weather: WeatherWindow[]
   risk_threshold: number
   stock_mode: 'assumed' | 'estimated' | 'live'
+  stock_time?: string | null    // live 일 때 재고를 받은 시각
+  stock_total?: number | null
+  stock_empty?: number | null
 }
 
 export interface LiveStation {

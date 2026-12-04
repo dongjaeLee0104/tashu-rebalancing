@@ -1,4 +1,4 @@
-import type { Forecast, LiveMeta, LiveStation, LiveWindow, Meta, PlanParams, PlanSource, Rebalance, Report, Station, StationHourly, Weather, WindowId } from './types'
+import type { Forecast, LiveMeta, LiveStation, LiveWindow, Meta, PlanParams, PlanSource, Rebalance, Report, Station, StationHourly, StockMode, Weather, WindowId } from './types'
 
 // 백엔드 주소는 .env 의 VITE_API_URL 로만 정한다 → 백엔드가 다른 컴퓨터여도 코드 수정 없음
 const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
@@ -14,6 +14,9 @@ async function get<T>(path: string, params?: object): Promise<T> {
   return res.json() as Promise<T>
 }
 
+// 성과 검증(과거 재생)에는 실시간 재고가 없으므로 추정 재고로 바꿔 보낸다
+const replayParams = (p: PlanParams) => ({ ...p, stock: p.stock === 'live' ? 'estimated' : p.stock })
+
 export const api = {
   baseUrl: BASE,
   meta: () => get<Meta>('/api/meta'),
@@ -23,12 +26,12 @@ export const api = {
   stationHourly: (id: string, date: string) => get<StationHourly>(`/api/stations/${id}/hourly`, { date }),
   weather: (date: string) => get<Weather>('/api/weather', { date }),
   rebalance: (date: string, window: WindowId, source: PlanSource, p: PlanParams) =>
-    get<Rebalance>('/api/rebalance', { date, window, source, ...p }),
-  report: (window: WindowId, p: PlanParams) => get<Report>('/api/report', { window, ...p }),
+    get<Rebalance>('/api/rebalance', { date, window, source, ...replayParams(p) }),
+  report: (window: WindowId, p: PlanParams) => get<Report>('/api/report', { window, ...replayParams(p) }),
   // 실시간 모드 (기상청 예보 + 실시간용 모델)
   liveMeta: () => get<LiveMeta>('/api/live/meta'),
-  liveForecast: (date: string, window: LiveWindow, threshold: number) =>
-    get<Forecast>('/api/live/forecast', { date, window, threshold }),
+  liveForecast: (date: string, window: LiveWindow, threshold: number, stock: StockMode) =>
+    get<Forecast>('/api/live/forecast', { date, window, threshold, stock }),
   liveStation: (id: string) => get<LiveStation>(`/api/live/stations/${id}`),
   liveRebalance: (date: string, window: LiveWindow, source: PlanSource, p: PlanParams) =>
     get<Rebalance>('/api/live/rebalance', { date, window, source, ...p }),

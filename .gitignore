@@ -14,3 +14,5 @@ frontend/dist/
 # 큰 모델 파일 (GitHub 100MB 제한) - ml 파이프라인으로 다시 생성
 backend/artifacts/live/models/
 .claude/settings.local.json
+# 타슈 실시간 재고 수집 기록 (backend/collect_stock.py)
+backend/data/
