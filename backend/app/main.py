@@ -350,11 +350,31 @@ def live_station(station_id: str) -> schemas.LiveStation:
         raise HTTPException(404, f"대여소를 찾을 수 없습니다: {station_id}")
     p = live.live_forecast()["pred"]
     sel = p[p.st == station_id].sort_values(["date", "window"], key=lambda c: c.map({"am": 0, "day": 1, "pm": 2}) if c.name == "window" else c)
-    return schemas.LiveStation(id=station_id, name=row.iloc[0]["name"], slots=[
-        schemas.LiveStationSlot(date=r.date.date().isoformat(), window=r.window, pred_rentals=round(float(r.pred_rentals), 2),
-                                pred_returns=round(float(r.pred_returns), 2), pred_net=round(float(r.pred_net), 2),
-                                pred_net_q70=round(float(r.pred_net_q70), 2))
-        for r in sel.itertuples()])
+    snap = None
+    if tashu.available():
+        try:
+            snap = tashu.current()
+        except tashu.TashuError:
+            pass   # 재고 없이 예측만 보여 준다
+    now = cap = None
+    if snap is not None:
+        now = int(snap.df.bikes.get(station_id, 0))
+        c = snap.capacity.get(station_id)
+        cap = int(c) if c is not None and pd.notna(c) else None
+
+    def start_stock(r) -> int | None:
+        if now is None:
+            return None
+        s0, _ = project_stock(pd.Series({station_id: now}), snap.ts, r.date, r.window, sel)
+        return int(s0[station_id])
+
+    return schemas.LiveStation(
+        id=station_id, name=row.iloc[0]["name"], bikes_now=now, capacity=cap,
+        stock_time=snap.ts.strftime("%H:%M") if snap is not None else None,
+        slots=[schemas.LiveStationSlot(date=r.date.date().isoformat(), window=r.window, pred_rentals=round(float(r.pred_rentals), 2),
+                                       pred_returns=round(float(r.pred_returns), 2), pred_net=round(float(r.pred_net), 2),
+                                       pred_net_q70=round(float(r.pred_net_q70), 2), stock_start=start_stock(r))
+               for r in sel.itertuples()])
 
 
 @app.get("/api/live/rebalance", response_model=schemas.Rebalance)

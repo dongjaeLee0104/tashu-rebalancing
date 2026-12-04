@@ -166,3 +166,20 @@ details.conditions[open] summary { margin-bottom: 8px; }
 .headline { background: #f3f0ff; border-color: #e5dbff; }
 .headline .lead { margin: 0; line-height: 1.6; }
 .legend small { color: #868e96; }
+
+/* 대여소 카드 숫자 */
+.mini-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 4px 0 6px; }
+.mini-stats > div { background: #f8f9fa; border-radius: 8px; padding: 6px 8px; display: flex; flex-direction: column; }
+.mini-stats span { font-size: 11px; color: #868e96; }
+.mini-stats b { font-size: 17px; }
+.mini-stats small { font-size: 11px; color: #868e96; }
+/* 경로 범례 */
+.legend i.ring { background: #fff; border: 2px solid #495057; box-sizing: border-box; }
+.legend .trucks { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.legend .trucks em { font-style: normal; font-weight: 700; }
+.banner.error { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.banner .close { margin-left: auto; border: 0; background: none; cursor: pointer; color: inherit; }
+.banner.warn { background: #fff9db; color: #8f5d00; border-bottom: 1px solid #ffec99; font-size: 13px; }
+/* 넓은 화면에서는 오른쪽 칸을 조금 넓게 */
+@media (min-width: 1300px) { main { grid-template-columns: 1fr 440px; } }
+.mini-stats b { font-size: 15px; white-space: nowrap; }

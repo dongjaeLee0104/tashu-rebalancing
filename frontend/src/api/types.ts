@@ -176,5 +176,11 @@ export interface LiveMeta {
 export interface LiveStation {
   id: string
   name: string
-  slots: { date: string; window: LiveWindow; pred_rentals: number; pred_returns: number; pred_net: number; pred_net_q70: number }[]
+  slots: {
+    date: string; window: LiveWindow; pred_rentals: number; pred_returns: number; pred_net: number; pred_net_q70: number
+    stock_start: number | null   // 시간대 시작 때 예상 재고
+  }[]
+  bikes_now: number | null       // 타슈 지금 자전거 수
+  capacity: number | null        // 거치대 크기
+  stock_time: string | null
 }

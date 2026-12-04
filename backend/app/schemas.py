@@ -223,12 +223,16 @@ class LiveStationSlot(BaseModel):
     pred_returns: float
     pred_net: float
     pred_net_q70: float
+    stock_start: int | None = None   # 시간대 시작 때 예상 재고 (타슈 지금 재고 + 예측 흐름)
 
 
 class LiveStation(BaseModel):
     id: str
     name: str
     slots: list[LiveStationSlot]
+    bikes_now: int | None = None     # 타슈 지금 자전거 수 (키가 있을 때)
+    capacity: int | None = None      # 거치대 크기
+    stock_time: str | None = None    # 재고를 받은 시각
 
 
 class TruckOption(BaseModel):

@@ -4,7 +4,7 @@ import type {
   Forecast, LiveMeta, LiveWindow, Meta, Mode, PlanParams, PlanSource, Rebalance, Report, Station, TruckAdvice, Weather, WindowId,
 } from './api/types'
 import { LiveStationDetail } from './components/LiveStationDetail'
-import { PlanPanel } from './components/PlanPanel'
+import { PlanPanel, TRUCK_COLORS } from './components/PlanPanel'
 import { ReportPanel } from './components/ReportPanel'
 import { RiskList } from './components/RiskList'
 import { StationDetail } from './components/StationDetail'
@@ -14,6 +14,11 @@ import { RISK_COLOR, StationMap } from './components/StationMap'
 
 const LIVE_WINDOWS: LiveWindow[] = ['am', 'day', 'pm']
 const dowOf = (d: string) => (d ? '일월화수목금토'[new Date(d).getDay()] : '')
+// 오류를 사람이 읽기 쉬운 문장으로 (서버가 준 한국어 설명이 있으면 함께)
+const friendly = (what: string, e: Error) =>
+  e.message.includes('Failed to fetch') || e.message.includes('NetworkError')
+    ? '서버에 연결할 수 없어요. 백엔드 서버가 켜져 있는지 확인해 주세요.'
+    : `${what}을(를) 불러오지 못했어요: ${e.message}`
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
 
 export default function App() {
@@ -65,7 +70,7 @@ export default function App() {
         setReplayDate(m.dates.default)
         setFlowThreshold(m.risk_threshold)
       })
-      .catch((e) => setError(`백엔드(${api.baseUrl})에 연결할 수 없습니다: ${e.message}`))
+      .catch(() => setError(`서버에 연결할 수 없어요. 백엔드 서버가 켜져 있는지 확인해 주세요 (${api.baseUrl}).`))
     api.liveMeta()
       .then((m) => {
         setLiveMeta(m)
@@ -110,7 +115,7 @@ export default function App() {
     const req = live
       ? api.liveForecast(date, liveWin, threshold, liveStock).then((f) => { setForecast(f); setWeather(null) })
       : Promise.all([api.forecast(date, replayWin, threshold), api.weather(date)]).then(([f, w]) => { setForecast(f); setWeather(w) })
-    req.then(() => setError(null)).catch((e) => setError(e.message)).finally(() => setLoading(false))
+    req.then(() => setError(null)).catch((e) => setError(friendly('예측', e))).finally(() => setLoading(false))
   }, [live, date, liveWin, replayWin, threshold, liveStock])
 
   // 재배치 탭
@@ -119,7 +124,7 @@ export default function App() {
     if (live && planSource !== 'ai_safe' && planSource !== 'ai') return
     setPlanLoading(true)
     const req = live ? api.liveRebalance(date, liveWin, planSource, { ...planParams, stock: liveStock }) : api.rebalance(date, replayWin, planSource, planParams)
-    req.then(setPlan).catch((e) => setError(e.message)).finally(() => setPlanLoading(false))
+    req.then(setPlan).catch((e) => setError(friendly('추천 경로', e))).finally(() => setPlanLoading(false))
   }, [live, date, liveWin, replayWin, planSource, planParams, liveStock, tab])
 
   // 효과 리포트 탭 (성과 검증 모드만)
@@ -128,7 +133,7 @@ export default function App() {
     setReportLoading(true)
     api.report(replayWin, planParams)
       .then(setReport)
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(friendly('한 달 효과', e)))
       .finally(() => setReportLoading(false))
   }, [live, replayWin, planParams, tab])
 
@@ -233,7 +238,17 @@ export default function App() {
         </div>
       </header>
 
-      {error && <div className="banner error">{error}</div>}
+      {error && (
+        <div className="banner error">
+          {error} <button className="pill" onClick={() => window.location.reload()}>다시 불러오기</button>
+          <button className="close" onClick={() => setError(null)} aria-label="닫기">✕</button>
+        </div>
+      )}
+      {liveError && !live && (
+        <div className="banner warn">
+          지금은 실시간 예측을 불러오지 못해 성과 검증 화면을 보여드려요. 잠시 뒤 다시 불러와 주세요. <small>({liveError})</small>
+        </div>
+      )}
       {live && liveMeta && (
         <div className="banner info">
           <b>실시간</b> · 날씨 {liveMeta.weather_source} ({liveMeta.weather_base_time.slice(5)} 발표)
@@ -253,12 +268,25 @@ export default function App() {
         <section className="map-wrap">
           <StationMap stations={stations} items={itemMap} showActual={showActual} threshold={threshold}
             selected={selected} onSelect={setSelected} tasks={tab === 'plan' ? plan?.tasks ?? [] : undefined} />
-          <div className="legend">
-            <span><i style={{ background: RISK_COLOR.shortage }} />자전거가 모자랄 곳</span>
-            <span><i style={{ background: RISK_COLOR.surplus }} />자전거가 남을 곳</span>
-            <span><i style={{ background: RISK_COLOR.normal }} />보통</span>
-            <small>원이 클수록 더 많이 모자라거나 남아요</small>
-          </div>
+          {tab === 'plan' && plan ? (
+            <div className="legend">
+              <span><i className="ring" />싣는 곳</span>
+              <span><i style={{ background: '#495057' }} />내리는 곳</span>
+              <span className="trucks">
+                {[...new Set(plan.tasks.map((t) => t.truck))].map((t) => (
+                  <em key={t} style={{ color: TRUCK_COLORS[(t - 1) % TRUCK_COLORS.length] }}>━ {t}호</em>
+                ))}
+              </span>
+              <small>선 색 = 트럭, 점선 방향으로 옮겨요</small>
+            </div>
+          ) : (
+            <div className="legend">
+              <span><i style={{ background: RISK_COLOR.shortage }} />자전거가 모자랄 곳</span>
+              <span><i style={{ background: RISK_COLOR.surplus }} />자전거가 남을 곳</span>
+              <span><i style={{ background: RISK_COLOR.normal }} />보통</span>
+              <small>원이 클수록 더 많이 모자라거나 남아요</small>
+            </div>
+          )}
           {loading && <div className="loading">불러오는 중…</div>}
         </section>
 
@@ -277,11 +305,12 @@ export default function App() {
               onParams={setPlanParams} onSource={setPlanSource} onSelect={setSelected} />
           )}
           {tab === 'report' && !live && <ReportPanel report={report} loading={reportLoading} windowLabel={curWin?.label ?? ''} />}
-          {tab === 'risk' && selected && live && (
-            <LiveStationDetail id={selected} date={liveDate} window={liveWin} onClose={() => setSelected(null)} />
+          {tab !== 'report' && selected && live && (
+            <LiveStationDetail id={selected} date={liveDate} window={liveWin} item={itemMap.get(selected)}
+              onClose={() => setSelected(null)} />
           )}
-          {tab === 'risk' && selected && !live && curWin && (
-            <StationDetail id={selected} date={replayDate} windowRange={[curWin.start, curWin.end]}
+          {tab !== 'report' && selected && !live && curWin && (
+            <StationDetail id={selected} date={replayDate} windowRange={[curWin.start, curWin.end]} item={itemMap.get(selected)}
               onClose={() => setSelected(null)} />
           )}
           {tab === 'risk' && forecast && (

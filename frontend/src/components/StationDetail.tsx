@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api } from '../api/client'
-import type { StationHourly } from '../api/types'
+import type { ForecastItem, StationHourly } from '../api/types'
 
 interface Props {
   id: string
   date: string
   windowRange: [number, number]
+  item?: ForecastItem
   onClose: () => void
 }
 
-export function StationDetail({ id, date, windowRange, onClose }: Props) {
+export function StationDetail({ id, date, windowRange, item, onClose }: Props) {
   const [data, setData] = useState<StationHourly | null>(null)
   const [error, setError] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
@@ -32,10 +33,17 @@ export function StationDetail({ id, date, windowRange, onClose }: Props) {
   return (
     <div className="detail" ref={ref}>
       <div className="detail-head">
-        <h3>{data?.name ?? id}</h3>
+        <h3>{data?.name ?? '불러오는 중…'}</h3>
         <button onClick={onClose} aria-label="닫기">✕</button>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error">대여소 정보를 불러오지 못했어요. ({error})</p>}
+      {item && (
+        <div className="mini-stats">
+          <div><span>시작 때 재고</span><b>{item.stock !== null ? `${item.stock}대` : '-'}</b><small>과거 기록으로 추정</small></div>
+          <div><span>예측</span><b>{item.pred_net >= 0 ? `${item.pred_net.toFixed(0)}대 빠짐` : `${(-item.pred_net).toFixed(0)}대 쌓임`}</b><small>빌려감 − 반납</small></div>
+          <div><span>실제</span><b>{item.actual_net === null ? '-' : item.actual_net >= 0 ? `${item.actual_net}대 빠짐` : `${-item.actual_net}대 쌓임`}</b><small>그날 기록</small></div>
+        </div>
+      )}
       <p className="hint" style={{ margin: '0 0 4px' }}>노란 칸이 고른 시간대예요. 실선은 예측, 점선은 그날 실제 기록입니다.</p>
       {data && (
         <ResponsiveContainer width="100%" height={200}>
