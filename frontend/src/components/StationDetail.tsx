@@ -36,6 +36,7 @@ export function StationDetail({ id, date, windowRange, onClose }: Props) {
         <button onClick={onClose} aria-label="닫기">✕</button>
       </div>
       {error && <p className="error">{error}</p>}
+      <p className="hint" style={{ margin: '0 0 4px' }}>노란 칸이 고른 시간대예요. 실선은 예측, 점선은 그날 실제 기록입니다.</p>
       {data && (
         <ResponsiveContainer width="100%" height={200}>
           <LineChart data={data.hours} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
@@ -45,8 +46,8 @@ export function StationDetail({ id, date, windowRange, onClose }: Props) {
             <YAxis allowDecimals={false} fontSize={11} />
             <Tooltip labelFormatter={(h) => `${h}시`} formatter={(v) => Number(v).toFixed(1)} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Line dataKey="pred_rentals" name="대여 예측" stroke="#d9480f" dot={false} strokeWidth={2} />
-            <Line dataKey="actual_rentals" name="대여 실제" stroke="#d9480f" strokeDasharray="4 3" dot={false} />
+            <Line dataKey="pred_rentals" name="빌려감 예측" stroke="#d9480f" dot={false} strokeWidth={2} />
+            <Line dataKey="actual_rentals" name="빌려감 실제" stroke="#d9480f" strokeDasharray="4 3" dot={false} />
             <Line dataKey="pred_returns" name="반납 예측" stroke="#1971c2" dot={false} strokeWidth={2} />
             <Line dataKey="actual_returns" name="반납 실제" stroke="#1971c2" strokeDasharray="4 3" dot={false} />
           </LineChart>

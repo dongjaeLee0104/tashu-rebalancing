@@ -236,6 +236,11 @@ def report(
 # ---- 실시간 모드 ----
 # 기상청 예보 + 실시간용 모델(이용 기록은 공개 데이터 끝까지)로 오늘 이후 예측.
 # 재고: 타슈 Open API 키가 있으면 현재 자전거 수(live), 없으면 과거 기록으로 추정(estimated).
+# 실시간 재고가 있을 때 '모자랄 곳': 빌려감 − 재고 − RETURN_IN_TIME × 반납 ≥ 기준.
+# 반납이 모두 제때 오지는 않는다(빌리려는 사람이 먼저 오면 못 빌림). 10월 재생으로 실제 못 빌린 대여 합계와
+# 가장 잘 맞는 비율이 0.7 (docs/experiments.md). 남을 곳 = 그 반대로 SPARE_MIN 대 이상 여유.
+# 기본 기준 2대: 1대로 하면 평일 낮에 300곳 넘게 떠서 손쓸 곳을 고르기 어렵다 (12/4 금 낮 1대 334곳 / 2대 151곳)
+RETURN_IN_TIME, STOCK_THRESHOLD, SPARE_MIN = 0.7, 2.0, 5.0
 LIVE_STOCK_DESC = "live: 타슈 실시간 재고 (기본, 키가 있을 때) / estimated: 과거 기록으로 추정 / uniform: 모두 같게"
 LiveWindow = Literal["am", "day", "pm"]
 LiveSource = Literal["ai_safe", "ai"]
@@ -297,7 +302,7 @@ def stock_meta() -> dict:
     if tashu.available():
         try:
             snap = tashu.current()
-            return {"stock_mode": "live", "stock_time": snap.ts.strftime("%Y-%m-%d %H:%M"),
+            return {"stock_mode": "live", "stock_time": snap.ts.strftime("%Y-%m-%d %H:%M"), "stock_threshold": STOCK_THRESHOLD,
                     "stock_total": int(snap.df.bikes.sum()), "stock_empty": int((snap.df.bikes == 0).sum())}
         except tashu.TashuError:
             pass   # 타슈 API가 안 되면 추정 재고로
@@ -308,22 +313,31 @@ def stock_meta() -> dict:
 def live_forecast(
     date: str = Query(..., description="예측할 날짜 (YYYY-MM-DD, 예보가 있는 날)"),
     window: LiveWindow = Query("am"),
-    threshold: float = Query(RISK_THRESHOLD, gt=0),
+    threshold: float | None = Query(None, gt=0, description="생략하면 live 재고는 2대, 그 외 RISK_THRESHOLD"),
     stock: LiveStockMode | None = Query(None, description=LIVE_STOCK_DESC),
 ) -> schemas.Forecast:
     d, sel = live_slot(date, window)
     mode = stock or default_live_stock()
     est, _, basis = live_stock(mode, d, window, Params(stock=mode), sel.index)
-    risk = np.where(sel.pred_net >= threshold, "shortage", np.where(sel.pred_net <= -threshold, "surplus", "normal"))
+    if mode == "live":   # 실제 재고가 있으면 재고까지 보고 판단 (추정 재고는 정확하지 않아 빠져나갈 대수로, docs/experiments.md)
+        threshold = threshold or STOCK_THRESHOLD
+        s0 = pd.Series(est).reindex(sel.index).fillna(0)
+        short = sel.pred_rentals - s0 - RETURN_IN_TIME * sel.pred_returns
+        risk = np.where(short >= threshold, "shortage", np.where(-short >= max(SPARE_MIN, threshold), "surplus", "normal"))
+    else:
+        threshold = threshold or RISK_THRESHOLD
+        short = None
+        risk = np.where(sel.pred_net >= threshold, "shortage", np.where(sel.pred_net <= -threshold, "surplus", "normal"))
     items = [
         schemas.ForecastItem(id=st, pred_rentals=round(float(r.pred_rentals), 2), pred_returns=round(float(r.pred_returns), 2),
-                             pred_net=round(float(r.pred_net), 2), stock=est.get(st) if est else None, risk=k)
+                             pred_net=round(float(r.pred_net), 2), stock=est.get(st) if est else None,
+                             shortfall=round(float(short[st]), 2) if short is not None else None, risk=k)
         for (st, r), k in zip(sel.iterrows(), risk)
     ]
     summary = schemas.ForecastSummary(shortage=int((risk == "shortage").sum()), surplus=int((risk == "surplus").sum()),
                                       pred_total_rentals=round(float(sel.pred_rentals.sum()), 1))
     return schemas.Forecast(date=d.date().isoformat(), window=window, threshold=threshold, summary=summary, items=items,
-                            stock_basis=basis)
+                            stock_basis=basis, risk_basis="stock" if mode == "live" else "flow")
 
 
 @app.get("/api/live/stations/{station_id}", response_model=schemas.LiveStation)

@@ -1,4 +1,4 @@
-import type { Forecast, LiveMeta, LiveStation, LiveWindow, Meta, PlanParams, PlanSource, Rebalance, Report, Station, StationHourly, StockMode, Weather, WindowId } from './types'
+import type { Forecast, LiveMeta, LiveStation, LiveWindow, Meta, PlanParams, PlanSource, Rebalance, Report, Station, StationHourly, StockMode, TruckAdvice, Weather, WindowId } from './types'
 
 // 백엔드 주소는 .env 의 VITE_API_URL 로만 정한다 → 백엔드가 다른 컴퓨터여도 코드 수정 없음
 const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
@@ -27,6 +27,8 @@ export const api = {
   weather: (date: string) => get<Weather>('/api/weather', { date }),
   rebalance: (date: string, window: WindowId, source: PlanSource, p: PlanParams) =>
     get<Rebalance>('/api/rebalance', { date, window, source, ...replayParams(p) }),
+  trucks: (date: string, window: WindowId, source: PlanSource, p: PlanParams) =>
+    get<TruckAdvice>('/api/trucks', { date, window, source, ...replayParams(p) }),
   report: (window: WindowId, p: PlanParams) => get<Report>('/api/report', { window, ...replayParams(p) }),
   // 실시간 모드 (기상청 예보 + 실시간용 모델)
   liveMeta: () => get<LiveMeta>('/api/live/meta'),
@@ -35,4 +37,6 @@ export const api = {
   liveStation: (id: string) => get<LiveStation>(`/api/live/stations/${id}`),
   liveRebalance: (date: string, window: LiveWindow, source: PlanSource, p: PlanParams) =>
     get<Rebalance>('/api/live/rebalance', { date, window, source, ...p }),
+  liveTrucks: (date: string, window: LiveWindow, source: PlanSource, p: PlanParams) =>
+    get<TruckAdvice>('/api/live/trucks', { date, window, source, ...p }),
 }

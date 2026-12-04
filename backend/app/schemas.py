@@ -50,7 +50,8 @@ class ForecastItem(BaseModel):
     actual_rentals: int | None = None   # 실시간 모드에서는 아직 모름
     actual_returns: int | None = None
     actual_net: int | None = None
-    stock: int | None = None            # 시간대 시작 때 추정 재고
+    stock: int | None = None            # 시간대 시작 때 재고 (실시간: 타슈 재고 + 예측 흐름, 성과 검증: 추정)
+    shortfall: float | None = None      # 실시간 재고가 있을 때: 모자랄 대수 = 빌려감 − 재고 − 0.7×반납 (음수면 여유)
     risk: Risk
 
 
@@ -68,6 +69,7 @@ class Forecast(BaseModel):
     summary: ForecastSummary
     items: list[ForecastItem]
     stock_basis: str | None = None   # 재고 숫자가 무엇인지 (실시간: 타슈 재고 + 예측 흐름)
+    risk_basis: str = "flow"         # flow: 빠져나갈 대수로 판단 / stock: 실제 재고까지 보고 판단
 
 
 class HourPoint(BaseModel):
@@ -211,6 +213,7 @@ class LiveMeta(BaseModel):
     stock_time: str | None = None    # live 일 때 재고를 받은 시각
     stock_total: int | None = None   # live 일 때 전체 자전거 수
     stock_empty: int | None = None   # live 일 때 빈 대여소 수
+    stock_threshold: float | None = None   # live 재고일 때 '모자랄 곳' 기본 기준 (모자랄 대수)
 
 
 class LiveStationSlot(BaseModel):

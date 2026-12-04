@@ -179,3 +179,9 @@
 - 성과 검증(`/api/trucks`)에서는 `saved_rentals`(실제 기록으로 살린 대여)와 `lost_without` 도 채워진다
 - `/api/meta` 에 `window_model` 추가: 성과 검증에 쓰는 모델 (`live` = 실시간과 같은 조건)
 
+## '모자랄 곳' 판단 (12/4)
+- `/api/live/forecast` 에서 `stock=live`(타슈 실제 재고)이면 `risk_basis: "stock"`:
+  각 대여소 `shortfall` = 빌려감 − 재고 − 0.7×반납, `shortfall ≥ threshold`(기본 2대) → `shortage`, `−shortfall ≥ max(5, threshold)` → `surplus`
+- 그 외(성과 검증, 추정 재고)는 `risk_basis: "flow"`: 순유출 예측 ≥ threshold(기본 4대)
+- `/api/live/meta` 에 `stock_threshold`(실제 재고로 판단할 때 기본 기준) 추가
+

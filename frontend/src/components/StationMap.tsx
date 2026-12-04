@@ -10,8 +10,8 @@ export const RISK_COLOR: Record<Risk, string> = {
   normal: '#adb5bd',
 }
 export const RISK_LABEL: Record<Risk, string> = {
-  shortage: '부족 위험',
-  surplus: '과잉 위험',
+  shortage: '모자랄 곳',
+  surplus: '남을 곳',
   normal: '보통',
 }
 
@@ -45,6 +45,8 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
   const rows = stations
     .map((s) => {
       const it = items.get(s.id)
+      // 실시간 재고가 있으면 백엔드가 재고까지 보고 정한 판단(shortfall, risk)을 쓴다
+      if (it && !showActual && it.shortfall != null) return { s, it, net: it.shortfall, risk: it.risk }
       const net = it ? (showActual && it.actual_net !== null ? it.actual_net : it.pred_net) : 0
       return { s, it, net, risk: riskOf(net, threshold) }
     })
@@ -74,13 +76,15 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
           <Tooltip>
             <b>{s.name}</b>
             <br />
-            {showActual ? '실제' : '예측'} 순유출 {net > 0 ? '+' : ''}
-            {net.toFixed(1)}대 · {RISK_LABEL[risk]}
+            {it?.shortfall != null && !showActual
+              ? (net >= 0.5 ? `${Math.round(net)}대 모자람 (재고·반납을 다 써도)` : `여유 ${Math.round(-net)}대`)
+              : `${showActual ? '실제로 ' : ''}${Math.abs(net) < 0.5 ? '거의 그대로' : net > 0 ? `${Math.round(net)}대 빠져나감` : `${Math.round(-net)}대 쌓임`}`}
             {it && (
               <>
                 <br />
-                대여 {fmt(showActual && it.actual_rentals !== null ? it.actual_rentals : it.pred_rentals)} / 반납{' '}
+                빌려감 {fmt(showActual && it.actual_rentals !== null ? it.actual_rentals : it.pred_rentals)} · 반납{' '}
                 {fmt(showActual && it.actual_returns !== null ? it.actual_returns : it.pred_returns)}
+                {it.stock !== null && <> · 재고 {it.stock}대</>}
               </>
             )}
           </Tooltip>
@@ -92,7 +96,7 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
           <Polyline key={`${t.truck}-${t.seq}`} positions={[[t.src.lat, t.src.lon], [t.dst.lat, t.dst.lon]]}
             pathOptions={{ color, weight: 2 + Math.min(t.bikes, 10) * 0.4, opacity: 0.85, dashArray: '6 4' }}>
             <Tooltip sticky>
-              트럭 {t.truck}호 #{t.seq}: {t.src.name} → {t.dst.name} <b>{t.bikes}대</b>
+              트럭 {t.truck}호 {t.seq}번째: {t.src.name} → {t.dst.name} <b>{t.bikes}대</b>
             </Tooltip>
           </Polyline>
         )
@@ -102,11 +106,11 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
         return [
           <CircleMarker key={`s-${t.truck}-${t.seq}`} center={[t.src.lat, t.src.lon]} radius={5}
             pathOptions={{ color, fillColor: '#fff', fillOpacity: 1, weight: 2 }}>
-            <Tooltip>싣기: {t.src.name} ({t.bikes}대)</Tooltip>
+            <Tooltip>싣는 곳: {t.src.name} ({t.bikes}대)</Tooltip>
           </CircleMarker>,
           <CircleMarker key={`d-${t.truck}-${t.seq}`} center={[t.dst.lat, t.dst.lon]} radius={6}
             pathOptions={{ color, fillColor: color, fillOpacity: 1, weight: 2 }}>
-            <Tooltip>내리기: {t.dst.name} ({t.bikes}대)</Tooltip>
+            <Tooltip>내리는 곳: {t.dst.name} ({t.bikes}대)</Tooltip>
           </CircleMarker>,
         ]
       })}

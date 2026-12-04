@@ -26,7 +26,8 @@ export interface ForecastItem {
   actual_rentals: number | null   // 실시간 모드에서는 아직 모름
   actual_returns: number | null
   actual_net: number | null
-  stock: number | null   // 시간대 시작 때 추정 재고
+  stock: number | null   // 시간대 시작 때 재고
+  shortfall?: number | null   // 실시간 재고가 있을 때: 모자랄 대수 = 빌려감 − 재고 − 0.7×반납 (음수면 여유)
   risk: Risk
 }
 
@@ -36,6 +37,8 @@ export interface Forecast {
   threshold: number
   summary: { shortage: number; surplus: number; pred_total_rentals: number; actual_total_rentals: number | null }
   items: ForecastItem[]
+  stock_basis?: string | null   // 재고 숫자가 무엇인지 (실시간: 타슈 재고 + 예측 흐름)
+  risk_basis?: 'flow' | 'stock'  // flow: 빠져나갈 대수로 판단 / stock: 실제 재고까지 보고 판단
 }
 
 export interface StationHourly {
@@ -97,6 +100,27 @@ export interface Rebalance {
   route_km: number[]
   tasks: Task[]
   effect: { none?: SimResult; plan?: SimResult }   // 실시간 모드에서는 비어 있음
+  stock_basis?: string | null
+}
+
+export interface TruckOption {
+  trucks: number
+  moved: number          // 계획상 옮기는 대수
+  gain: number           // 1대 줄였을 때보다 더 옮기는 대수
+  total_need: number
+  route_km: number
+  saved_rentals: number | null   // 성과 검증에서만: 실제 기록으로 살린 대여
+}
+
+export interface TruckAdvice {
+  date: string
+  window: WindowId
+  source: PlanSource
+  recommended: number
+  per_truck: number      // 트럭 1대 작업량 (적재량 × 왕복)
+  options: TruckOption[]
+  lost_without: number | null
+  stock_basis: string | null
 }
 
 export interface ReportItem {
@@ -146,6 +170,7 @@ export interface LiveMeta {
   stock_time?: string | null    // live 일 때 재고를 받은 시각
   stock_total?: number | null
   stock_empty?: number | null
+  stock_threshold?: number | null   // 실시간 재고로 판단할 때 기본 기준
 }
 
 export interface LiveStation {

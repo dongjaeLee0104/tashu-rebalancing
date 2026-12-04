@@ -47,9 +47,10 @@ export function LiveStationDetail({ id, date, window, onClose }: Props) {
       {error && <p className="error">{error}</p>}
       {cur && (
         <p className="hint">
-          선택한 시간대 예측: 대여 {cur.pred_rentals.toFixed(1)} · 반납 {cur.pred_returns.toFixed(1)} →
-          {' '}<b>{cur.pred_net > 0 ? `${cur.pred_net.toFixed(1)}대 빠져나감` : `${(-cur.pred_net).toFixed(1)}대 쌓임`}</b>
-          {cur.pred_net_q70 > cur.pred_net && <> (넉넉하게 보면 {cur.pred_net_q70.toFixed(1)}대)</>}
+          고른 시간대: 빌려감 {cur.pred_rentals.toFixed(0)}대 · 반납 {cur.pred_returns.toFixed(0)}대 →
+          {' '}<b>{cur.pred_net > 0 ? `${cur.pred_net.toFixed(0)}대 모자람` : `${(-cur.pred_net).toFixed(0)}대 남음`}</b>
+          {cur.pred_net_q70 > cur.pred_net + 0.5 && <> (넉넉하게 보면 {cur.pred_net_q70.toFixed(0)}대까지)</>}
+          <br />아래는 앞으로 며칠 동안의 예측입니다.
         </p>
       )}
       {data && (
@@ -60,10 +61,10 @@ export function LiveStationDetail({ id, date, window, onClose }: Props) {
             <YAxis fontSize={11} />
             <Tooltip formatter={(v) => Number(v).toFixed(1)} />
             <Legend wrapperStyle={{ fontSize: 12 }} />
-            <Bar dataKey="pred_rentals" name="예측 대여" fill="#e03131">
+            <Bar dataKey="pred_rentals" name="빌려갈 수 (예측)" fill="#e03131">
               {rows.map((r) => <Cell key={r.label} fillOpacity={r.current ? 1 : 0.45} />)}
             </Bar>
-            <Bar dataKey="pred_returns" name="예측 반납" fill="#1971c2">
+            <Bar dataKey="pred_returns" name="반납될 수 (예측)" fill="#1971c2">
               {rows.map((r) => <Cell key={r.label} fillOpacity={r.current ? 1 : 0.45} />)}
             </Bar>
           </BarChart>

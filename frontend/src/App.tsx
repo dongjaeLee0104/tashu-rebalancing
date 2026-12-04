@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api/client'
 import type {
-  Forecast, LiveMeta, LiveWindow, Meta, Mode, PlanParams, PlanSource, Rebalance, Report, Station, Weather, WindowId,
+  Forecast, LiveMeta, LiveWindow, Meta, Mode, PlanParams, PlanSource, Rebalance, Report, Station, TruckAdvice, Weather, WindowId,
 } from './api/types'
 import { LiveStationDetail } from './components/LiveStationDetail'
 import { PlanPanel } from './components/PlanPanel'
 import { ReportPanel } from './components/ReportPanel'
 import { RiskList } from './components/RiskList'
 import { StationDetail } from './components/StationDetail'
+import { SummaryBar } from './components/SummaryBar'
+import { TruckChart } from './components/TruckChart'
 import { RISK_COLOR, StationMap } from './components/StationMap'
 
 const LIVE_WINDOWS: LiveWindow[] = ['am', 'day', 'pm']
@@ -27,7 +29,9 @@ export default function App() {
   const [replayWin, setReplayWin] = useState<WindowId>('am')
   const [liveDate, setLiveDate] = useState('')
   const [liveWin, setLiveWin] = useState<LiveWindow>('am')
-  const [threshold, setThreshold] = useState(4)
+  // 모자람 기준: 빠져나갈 대수로 볼 때(flow)와 실제 재고까지 볼 때(stock)는 숫자의 뜻이 달라 따로 둔다
+  const [flowThreshold, setFlowThreshold] = useState(4)
+  const [stockThreshold, setStockThreshold] = useState(2)
   const [forecast, setForecast] = useState<Forecast | null>(null)
   const [weather, setWeather] = useState<Weather | null>(null)
   const [showActual, setShowActual] = useState(false)
@@ -39,6 +43,8 @@ export default function App() {
   const [planSource, setPlanSource] = useState<PlanSource>('ai_safe')
   const [plan, setPlan] = useState<Rebalance | null>(null)
   const [planLoading, setPlanLoading] = useState(false)
+  const [trucks, setTrucks] = useState<TruckAdvice | null>(null)
+  const [trucksLoading, setTrucksLoading] = useState(false)
   const [report, setReport] = useState<Report | null>(null)
   const [reportLoading, setReportLoading] = useState(false)
 
@@ -46,6 +52,9 @@ export default function App() {
   const date = live ? liveDate : replayDate
   const win: WindowId = live ? liveWin : replayWin
   const liveStock = planParams.stock === 'live' && liveMeta?.stock_mode !== 'live' ? 'estimated' : planParams.stock
+  const stockBasis = live && liveStock === 'live'
+  const threshold = stockBasis ? stockThreshold : flowThreshold
+  const setThreshold = stockBasis ? setStockThreshold : setFlowThreshold
 
   // 처음 한 번: 대여소, 성과 검증용 기간, 실시간 예보
   useEffect(() => {
@@ -54,13 +63,14 @@ export default function App() {
         setMeta(m)
         setStations(s)
         setReplayDate(m.dates.default)
-        setThreshold(m.risk_threshold)
+        setFlowThreshold(m.risk_threshold)
       })
       .catch((e) => setError(`백엔드(${api.baseUrl})에 연결할 수 없습니다: ${e.message}`))
     api.liveMeta()
       .then((m) => {
         setLiveMeta(m)
         if (m.stock_mode === 'live') setPlanParams((p) => ({ ...p, stock: 'live' }))
+        if (m.stock_threshold) setStockThreshold(m.stock_threshold)
         if (m.slots.length) {
           setLiveDate(m.slots[0].date)
           setLiveWin(m.slots[0].window)
@@ -122,6 +132,21 @@ export default function App() {
       .finally(() => setReportLoading(false))
   }, [live, replayWin, planParams, tab])
 
+  // 필요한 트럭 수: 트럭 수만 바꿀 때는 다시 계산하지 않는다
+  const { trucks: _t, ...truckKeyParams } = planParams
+  const truckKey = JSON.stringify(truckKeyParams)
+  useEffect(() => {
+    if (!date) return
+    if (live && !liveWinsOf(liveDate).includes(liveWin)) return
+    const p = { ...planParams, stock: live ? liveStock : planParams.stock }
+    const src = live && planSource !== 'ai_safe' && planSource !== 'ai' ? 'ai_safe' : planSource
+    setTrucksLoading(true)
+    setTrucks(null)
+    const req = live ? api.liveTrucks(date, liveWin, src, p) : api.trucks(date, replayWin, src, p)
+    req.then(setTrucks).catch(() => setTrucks(null)).finally(() => setTrucksLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, date, liveWin, replayWin, planSource, truckKey, liveStock])
+
   const itemMap = useMemo(() => new Map(forecast?.items.map((i) => [i.id, i]) ?? []), [forecast])
   const stationMap = useMemo(() => new Map(stations.map((s) => [s.id, s])), [stations])
   const curWin = meta?.windows.find((w) => w.id === win)
@@ -130,12 +155,14 @@ export default function App() {
   let temp: number | null = null
   let rain = 0
   let pop: number | null = null
+  let snow = 0
   if (live) {
     const w = liveMeta?.weather.find((x) => x.date === date && x.window === liveWin)
     if (w) {
       temp = w.temp
       rain = w.precip
       pop = w.pop_max
+      snow = w.snowfall
     }
   } else {
     const hs = weather?.hours.filter((h) => curWin && h.hour >= curWin.start && h.hour < curWin.end) ?? []
@@ -148,17 +175,18 @@ export default function App() {
       <header>
         <div className="brand">
           <h1>타슈 선제 재배치 추천</h1>
-          <span className="sub">타슈 운영팀 제안용 시제품 · {live ? liveMeta?.model ?? '…' : meta?.model.name ?? '…'}</span>
+          <span className="sub" title={live ? liveMeta?.model : meta?.model.name}>자전거가 모자랄 곳을 미리 알려주고, 트럭으로 옮길 경로를 추천합니다 · 타슈 운영팀 제안용 시제품</span>
         </div>
         <div className="mode-switch" role="tablist">
           <button className={live ? 'on' : ''} disabled={!liveMeta} title={liveError ?? ''} onClick={() => setMode('live')}>
             실시간
           </button>
           <button className={!live ? 'on' : ''} onClick={() => setMode('replay')}>
-            성과 검증 <small>({meta?.model.test_period ?? '…'})</small>
+            성과 검증 <small>(지난 10월)</small>
           </button>
         </div>
         <div className="controls">
+          <span className="step">① 언제?</span>
           {live ? (
             <div className="tabs" role="tablist" aria-label="날짜">
               {liveDates.map((d) => (
@@ -188,8 +216,10 @@ export default function App() {
               )
             })}
           </div>
-          <label title="예측 순유출이 이 값 이상이면 위험으로 표시">
-            위험 기준
+          <label title={stockBasis
+            ? "지금 재고와 들어올 반납을 다 써도 이만큼 이상 모자랄 것으로 예측되면 '모자랄 곳'으로 표시합니다"
+            : "이 시간대에 이만큼 이상 빠져나갈 것으로 예측되면 '모자랄 곳'으로 표시합니다"}>
+            모자람 기준
             <input type="number" min={1} max={20} value={threshold}
               onChange={(e) => setThreshold(Math.max(1, Number(e.target.value)))} />
             대
@@ -197,7 +227,7 @@ export default function App() {
           {!live && (
             <label className="toggle">
               <input type="checkbox" checked={showActual} onChange={(e) => setShowActual(e.target.checked)} />
-              지도에 실제값 표시
+              지도에 실제 기록 보기
             </label>
           )}
         </div>
@@ -206,65 +236,47 @@ export default function App() {
       {error && <div className="banner error">{error}</div>}
       {live && liveMeta && (
         <div className="banner info">
-          <b>실시간</b> · 날씨: {liveMeta.weather_source} ({liveMeta.weather_base_time} 발표) · 이용 기록: 공개 데이터 {liveMeta.data_until}까지
-          · 재고: {liveStock === 'live'
-            ? `타슈 실시간 (${liveMeta.stock_time?.slice(11)} 기준, 자전거 ${liveMeta.stock_total?.toLocaleString()}대, 빈 대여소 ${liveMeta.stock_empty}곳)`
+          <b>실시간</b> · 날씨 {liveMeta.weather_source} ({liveMeta.weather_base_time.slice(5)} 발표)
+          · 재고 {liveStock === 'live' ? (forecast?.stock_basis ?? `타슈 ${liveMeta.stock_time?.slice(11)} 기준`)
             : liveStock === 'estimated' ? `과거 기록으로 추정 (평균 ${planParams.base_stock}대)` : `모든 대여소 ${planParams.base_stock}대로 가정`}
+          · 이용 기록 공개 데이터 {liveMeta.data_until}까지
         </div>
       )}
       {!live && <div className="banner replay"><b>성과 검증</b> · 모델이 학습하지 않은 기간을 "오늘"처럼 재생해, 예측과 재배치 효과를 실제 기록으로 확인합니다.</div>}
+
+      <SummaryBar live={live} title={date ? `${md(date)} (${dowOf(date)}) ${curWin?.label ?? ''}` : '불러오는 중…'}
+        sub={curWin ? (curWin.id === 'all' ? '하루 전체' : `${curWin.start}~${curWin.end}시`) : ''}
+        weather={{ temp, rain, snow, pop }} forecast={forecast} liveMeta={liveMeta} threshold={threshold}
+        trucks={trucks} trucksLoading={trucksLoading} onPlan={() => setTab('plan')} onRisk={() => setTab('risk')} />
 
       <main>
         <section className="map-wrap">
           <StationMap stations={stations} items={itemMap} showActual={showActual} threshold={threshold}
             selected={selected} onSelect={setSelected} tasks={tab === 'plan' ? plan?.tasks ?? [] : undefined} />
           <div className="legend">
-            <span><i style={{ background: RISK_COLOR.shortage }} />부족 위험 (자전거가 빠져나감)</span>
-            <span><i style={{ background: RISK_COLOR.surplus }} />과잉 위험 (자전거가 쌓임)</span>
+            <span><i style={{ background: RISK_COLOR.shortage }} />자전거가 모자랄 곳</span>
+            <span><i style={{ background: RISK_COLOR.surplus }} />자전거가 남을 곳</span>
             <span><i style={{ background: RISK_COLOR.normal }} />보통</span>
+            <small>원이 클수록 더 많이 모자라거나 남아요</small>
           </div>
           {loading && <div className="loading">불러오는 중…</div>}
         </section>
 
         <aside>
           <div className="view-tabs" role="tablist">
-            <button className={tab === 'risk' ? 'on' : ''} onClick={() => setTab('risk')}>위험 대여소</button>
-            <button className={tab === 'plan' ? 'on' : ''} onClick={() => setTab('plan')}>재배치 작업</button>
-            {!live && <button className={tab === 'report' ? 'on' : ''} onClick={() => setTab('report')}>효과 리포트</button>}
+            <button className={tab === 'risk' ? 'on' : ''} onClick={() => setTab('risk')}>② 모자랄 곳</button>
+            <button className={tab === 'plan' ? 'on' : ''} onClick={() => setTab('plan')}>③ 트럭 추천 경로</button>
+            {!live && <button className={tab === 'report' ? 'on' : ''} onClick={() => setTab('report')}>한 달 효과</button>}
           </div>
+          {tab === 'plan' && (
+            <TruckChart advice={trucks} loading={trucksLoading} current={planParams.trucks}
+              onPick={(t) => setPlanParams((p) => ({ ...p, trucks: t }))} />
+          )}
           {tab === 'plan' && (
             <PlanPanel live={live} liveStock={liveMeta?.stock_mode === 'live'} plan={plan} loading={planLoading} params={planParams} source={planSource}
               onParams={setPlanParams} onSource={setPlanSource} onSelect={setSelected} />
           )}
           {tab === 'report' && !live && <ReportPanel report={report} loading={reportLoading} windowLabel={curWin?.label ?? ''} />}
-          {tab === 'risk' && forecast && (
-            <div className="cards">
-              <div className="card">
-                <div className="label">부족 위험</div>
-                <div className="value" style={{ color: RISK_COLOR.shortage }}>{forecast.summary.shortage}곳</div>
-              </div>
-              <div className="card">
-                <div className="label">과잉 위험</div>
-                <div className="value" style={{ color: RISK_COLOR.surplus }}>{forecast.summary.surplus}곳</div>
-              </div>
-              <div className="card">
-                <div className="label">{live ? '예측 대여 (도시 전체)' : '예측 대여 (실제)'}</div>
-                <div className="value">
-                  {Math.round(forecast.summary.pred_total_rentals).toLocaleString()}
-                  {forecast.summary.actual_total_rentals !== null && (
-                    <small> ({forecast.summary.actual_total_rentals.toLocaleString()})</small>
-                  )}
-                </div>
-              </div>
-              <div className="card">
-                <div className="label">{live ? '날씨 예보' : '날씨'}</div>
-                <div className="value">
-                  {temp !== null ? `${temp.toFixed(0)}℃` : '-'}
-                  <small> {rain >= 0.1 ? `비 ${rain.toFixed(1)}mm` : '비 없음'}{pop !== null && pop > 0 ? ` · 강수확률 ${pop}%` : ''}</small>
-                </div>
-              </div>
-            </div>
-          )}
           {tab === 'risk' && selected && live && (
             <LiveStationDetail id={selected} date={liveDate} window={liveWin} onClose={() => setSelected(null)} />
           )}
@@ -273,13 +285,13 @@ export default function App() {
               onClose={() => setSelected(null)} />
           )}
           {tab === 'risk' && forecast && (
-            <RiskList items={forecast.items} stations={stationMap} selected={selected} onSelect={setSelected}
+            <RiskList items={forecast.items} stockBasis={forecast.risk_basis === 'stock'} stations={stationMap} selected={selected} onSelect={setSelected}
               stockTitle={live && liveStock === 'live' ? `타슈 실시간 재고 (${liveMeta?.stock_time?.slice(11)} 기준)` : undefined} />
           )}
           <p className="note">
             {live
-              ? '숫자는 시간대 동안 빠져나갈 대수(대여 − 반납) 예측입니다. 예측에는 그 시점에 실제로 구할 수 있는 정보(날씨 예보, 공개 이용 기록, 달력)만 씁니다.'
-              : `모델이 학습하지 않은 ${meta?.model.test_period ?? ''} 데이터를 "오늘"로 가정해 재생합니다. 괄호·"실제"는 실제로 일어난 값입니다.`}
+              ? '숫자는 그 시간대에 "빌려가는 수 − 반납되는 수" 예측입니다. 날씨 예보, 공개 이용 기록, 요일·공휴일만 보고 예측합니다. 지도에서 원을 누르면 그 대여소의 며칠치 예측이 나옵니다.'
+              : '모델이 배우지 않은 지난 10월을 하루씩 "오늘"처럼 다시 돌려 보고, 실제 기록과 비교합니다. "실제"는 그날 실제로 일어난 값입니다.'}
           </p>
         </aside>
       </main>
