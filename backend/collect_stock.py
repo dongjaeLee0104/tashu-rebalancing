@@ -81,15 +81,16 @@ def main() -> None:
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
     if a.once:
-        collect_once(a.out, a.quiet)
+        ok = collect_once(a.out, a.quiet)
         if a.push:
             git_push(a.out)
-        return
+        return 0 if ok else 1
     print(f"10분마다 저장 시작{'' if a.quiet else f' → {a.out}'}", flush=True)
     end = time.time() + a.minutes * 60 if a.minutes else None
     last_push = time.time()
+    saved = 0
     while True:
-        collect_once(a.out, a.quiet)
+        saved += collect_once(a.out, a.quiet)
         if a.push and time.time() - last_push >= 3600:
             git_push(a.out)
             last_push = time.time()
@@ -102,6 +103,7 @@ def main() -> None:
         time.sleep(wait)
     if a.push:
         git_push(a.out)
+    return 0 if saved else 1   # 한 번도 저장 못 하면 실패로 끝내 Actions 에 빨간색으로 보이게
 
 
 if __name__ == "__main__":
