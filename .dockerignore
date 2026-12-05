@@ -1,0 +1,10 @@
+.git
+**/node_modules
+frontend/dist
+**/.env
+**/__pycache__
+backend/data
+backend/artifacts/live/models
+ml
+docs
+deploy
