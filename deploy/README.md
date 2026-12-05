@@ -1,18 +1,23 @@
-# 배포 (Oracle Cloud 무료 서버)
+# 배포 (AWS EC2 무료 플랜, Docker)
 
 화면과 서버를 한 컨테이너로 띄우고, Caddy 가 https 주소를 만든다. 접속하면 브라우저가 아이디·비밀번호를 묻는다.
 
-## 1. 서버 만들기 (Oracle Cloud 콘솔)
-- Compute > Instances > Create instance
-  - Image: Ubuntu 24.04 (aarch64) / Shape: VM.Standard.A1.Flex, 1 OCPU, 6 GB (Always Free)
-  - SSH 키: "Generate a key pair" → **private key 저장** (다시 받을 수 없음)
-- 만든 서버의 Subnet > Security List > Ingress rule 추가: 0.0.0.0/0, TCP, 포트 80 / 443
+지금 쓰는 서버 (2026-12-05~): AWS 무료 플랜(크레딧 $100, 2027-06-05까지), 시드니 리전(무료 플랜은 서울 불가),
+t3.small(2GB) + 스왑 2GB, Ubuntu, 주소 `https://16-178-150-239.sslip.io`
+
+## 1. 서버 만들기 (EC2 콘솔)
+- 인스턴스 시작: Ubuntu, t3.small(프리 티어), 새 키 페어(.pem), HTTP·HTTPS 허용, 스토리지 20GiB
+- 학교 등 22번 포트가 막힌 네트워크라면: 콘솔 "연결 > EC2 Instance Connect" 로 들어가
+  `printf 'Port 22
+Port 2222
+' | sudo tee -a /etc/ssh/sshd_config && sudo systemctl daemon-reload && sudo systemctl restart ssh.socket`
+  실행 후 보안 그룹 **인바운드**에 TCP 2222(내 IP) 추가 → `ssh -p 2222 -i tashu.pem ubuntu@<IP>`
+- 주의: 인스턴스를 중지했다 켜면 공인 IP 가 바뀐다 → deploy/.env 의 SITE_ADDRESS 를 새 IP 로 고치고 다시 up
 
 ## 2. 서버 준비 (ssh 로 접속해서 한 번)
 ```bash
-sudo iptables -I INPUT 6 -p tcp --dport 80 -j ACCEPT
-sudo iptables -I INPUT 6 -p tcp --dport 443 -j ACCEPT
-sudo netfilter-persistent save
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
 curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker ubuntu   # 다시 접속하면 sudo 없이 docker
 git clone https://github.com/dongjaeLee0104/tashu-rebalancing.git
@@ -41,4 +46,4 @@ docker compose down        # 끄기
 
 ## 주의
 - 타슈 재고가 보이는 화면이라 비밀번호 없이 공개하지 않는다 (타슈 이용약관 제14조)
-- 무료 서버는 7일 동안 사용량이 낮으면 회수될 수 있음 → 계정을 Pay As You Go 로 바꾸면 회수 대상에서 빠짐 (무료 범위는 계속 0원)
+- AWS 콘솔에서 "플랜 업그레이드/고급 기능 활성화"를 누르지 않는다 (유료 전환 → 크레딧 소진 후 과금)
