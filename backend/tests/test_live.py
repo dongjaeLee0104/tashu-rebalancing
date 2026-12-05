@@ -130,3 +130,33 @@ def test_matches_training(monkeypatch):
     m = p.merge(ref, on=["st", "date", "window"], suffixes=("", "_ml"))
     assert len(m) > 3000
     assert (m.pred_net - m.pred_net_ml).abs().max() < 1e-3
+
+
+def test_forecast_computed_once(monkeypatch):
+    """동시에 여러 요청이 와도 실시간 예측 계산은 한 번만, 오래되면 지난 값을 주고 뒤에서 새로 계산."""
+    import threading
+    import time as _time
+    from app import live as lv
+
+    calls = []
+
+    def slow():
+        calls.append(1)
+        _time.sleep(0.3)
+        return {"n": len(calls)}
+
+    monkeypatch.setattr(lv, "_compute", slow)
+    monkeypatch.setattr(lv, "_cache", {})
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(lv.live_forecast())) for _ in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(calls) == 1 and all(o == {"n": 1} for o in out)
+
+    lv._cache["live"] = (_time.time() - lv.CACHE_SEC - 1, {"n": 1})   # 오래된 예측
+    assert lv.live_forecast() == {"n": 1}                               # 기다리지 않고 지난 값
+    for _ in range(50):
+        if lv._cache["live"][1] == {"n": 2}:
+            break
+        _time.sleep(0.05)
+    assert lv._cache["live"][1] == {"n": 2} and len(calls) == 2

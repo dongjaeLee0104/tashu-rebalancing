@@ -11,6 +11,7 @@ tests/test_live.py 에서 10월 예측으로 확인).
 from __future__ import annotations
 
 import json
+import threading
 import time
 import warnings
 import urllib.parse
@@ -185,20 +186,49 @@ def weather_forecast() -> dict:
 _cache: dict[str, tuple[float, dict]] = {}
 
 
-def live_forecast() -> dict:
-    """오늘 이후 예보가 있는 날짜·시간대 전체 예측. 20분 캐시."""
-    hit = _cache.get("live")
-    if hit and time.time() - hit[0] < CACHE_SEC:
-        return hit[1]
+def _compute() -> dict:
     wf = weather_forecast()
     weather = pd.DataFrame(wf["windows"])
     weather["date"] = pd.to_datetime(weather.date)
     dates = sorted(weather.date.unique())
     pred = predict(build_features([pd.Timestamp(d) for d in dates], weather))
-    res = {"weather": wf, "weather_df": weather, "pred": pred,
-           "slots": weather[["date", "window"]].assign(date=weather.date.dt.date.astype(str)).to_dict("records")}
-    _cache["live"] = (time.time(), res)
-    return res
+    return {"weather": wf, "weather_df": weather, "pred": pred,
+            "slots": weather[["date", "window"]].assign(date=weather.date.dt.date.astype(str)).to_dict("records")}
+
+
+_lock = threading.Lock()
+
+
+def _refresh() -> None:
+    """한 번에 하나만 계산한다. 이미 누가 계산 중이면 그냥 돌아간다."""
+    if not _lock.acquire(blocking=False):
+        return
+    try:
+        _cache["live"] = (time.time(), _compute())
+    except Exception as e:   # 예보·계산 실패 → 이전 예측을 계속 쓰고 다음 요청 때 다시 시도
+        print(f"실시간 예측 새로 계산 실패: {e}", flush=True)
+    finally:
+        _lock.release()
+
+
+def live_forecast() -> dict:
+    """오늘 이후 예보가 있는 날짜·시간대 전체 예측. 20분마다 새로 계산.
+
+    계산은 메모리를 많이 써서(작은 서버에서 여러 개가 겹치면 멈춤) 한 번에 하나만 한다.
+    20분이 지나면 지난 예측을 바로 돌려주고 뒤에서 새로 계산한다 → 사용자는 기다리지 않는다.
+    처음 한 번(예측이 아직 없을 때)만 계산이 끝날 때까지 기다린다.
+    """
+    hit = _cache.get("live")
+    if hit:
+        if time.time() - hit[0] >= CACHE_SEC:
+            threading.Thread(target=_refresh, daemon=True).start()
+        return hit[1]
+    with _lock:
+        hit = _cache.get("live")
+        if hit is None:
+            _cache["live"] = (time.time(), _compute())
+            hit = _cache["live"]
+    return hit[1]
 
 
 def slot(date: pd.Timestamp, window: str) -> pd.DataFrame | None:
