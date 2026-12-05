@@ -3,15 +3,20 @@
 실행: uvicorn app.main:app --host 0.0.0.0 --port 8000
 문서: http://<주소>:8000/docs
 """
+import base64
+import binascii
+import secrets
 from contextlib import asynccontextmanager
 from typing import Literal
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
 
-from . import kma, live, schemas, tashu
+from . import config, kma, live, schemas, tashu
 from .config import CORS_ORIGINS, DEFAULT_DATE, RISK_THRESHOLD
 from .data import WINDOWS, get_store, window_forecast
 from .projection import project_stock
@@ -34,6 +39,27 @@ app.add_middleware(
     allow_methods=["GET"],
     allow_headers=["*"],
 )
+
+
+def _authorized(header: str) -> bool:
+    if not header.lower().startswith("basic "):
+        return False
+    try:
+        user, _, pw = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+    except (binascii.Error, UnicodeDecodeError):
+        return False
+    same = lambda a, b: secrets.compare_digest(a.encode(), b.encode())  # 한글 비밀번호도 되게 bytes 로 비교
+    return same(user, config.APP_USER) & same(pw, config.APP_PASSWORD)
+
+
+@app.middleware("http")
+async def password_gate(request: Request, call_next):
+    """APP_PASSWORD 가 있으면 모든 화면·API 에 브라우저 기본 로그인 창(아이디·비밀번호)을 띄운다.
+    /api/health 는 서버 상태 확인용이라 열어 둔다."""
+    if config.APP_PASSWORD and request.url.path != "/api/health" and not _authorized(request.headers.get("authorization", "")):
+        return Response("비밀번호가 필요합니다", status_code=401, media_type="text/plain; charset=utf-8",
+                        headers={"WWW-Authenticate": 'Basic realm="tashu", charset="UTF-8"'})
+    return await call_next(request)
 
 WindowId = Literal["am", "day", "pm", "all"]
 StockMode = Literal["estimated", "uniform"]
@@ -421,3 +447,7 @@ def live_trucks(
     return schemas.TruckAdvice(date=d.date().isoformat(), window=window, source=source, per_truck=capacity * rounds,
                                stock_basis=basis, **r)
 
+
+# 빌드한 화면이 있으면 같은 주소에서 내보낸다 (API 경로보다 뒤에 붙여야 API 가 먼저 잡힌다)
+if (config.FRONTEND_DIST / "index.html").exists():
+    app.mount("/", StaticFiles(directory=config.FRONTEND_DIST, html=True), name="frontend")

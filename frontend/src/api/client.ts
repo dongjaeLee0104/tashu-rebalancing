@@ -1,10 +1,11 @@
 import type { Forecast, LiveMeta, LiveStation, LiveWindow, Meta, PlanParams, PlanSource, Rebalance, Report, Station, StationHourly, StockMode, TruckAdvice, Weather, WindowId } from './types'
 
-// 백엔드 주소는 .env 의 VITE_API_URL 로만 정한다 → 백엔드가 다른 컴퓨터여도 코드 수정 없음
-const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:8000').replace(/\/$/, '')
+// 백엔드 주소는 .env 의 VITE_API_URL 로 정한다 → 백엔드가 다른 컴퓨터여도 코드 수정 없음
+// 배포(빌드)할 때는 서버가 화면도 같이 내보내므로 같은 주소('')를 쓴다
+const BASE = (import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:8000' : '')).replace(/\/$/, '')
 
 async function get<T>(path: string, params?: object): Promise<T> {
-  const url = new URL(BASE + path)
+  const url = new URL(BASE + path, window.location.origin)
   Object.entries(params ?? {}).forEach(([k, v]) => url.searchParams.set(k, String(v)))
   const res = await fetch(url)
   if (!res.ok) {
@@ -18,7 +19,7 @@ async function get<T>(path: string, params?: object): Promise<T> {
 const replayParams = (p: PlanParams) => ({ ...p, stock: p.stock === 'live' ? 'estimated' : p.stock })
 
 export const api = {
-  baseUrl: BASE,
+  baseUrl: BASE || window.location.origin,
   meta: () => get<Meta>('/api/meta'),
   stations: () => get<Station[]>('/api/stations'),
   forecast: (date: string, window: WindowId, threshold: number) =>

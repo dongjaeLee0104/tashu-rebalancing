@@ -16,3 +16,8 @@ DEFAULT_DATE = os.getenv("DEFAULT_DATE", "2026-10-15")
 KMA_API_KEY = os.getenv("KMA_API_KEY", "").strip()
 # 타슈 Open API 키 (타슈 앱 > 자전거정보 > OpenAPI). 실시간 재고
 TASHU_API_KEY = os.getenv("TASHU_API_KEY", "").strip()
+# 배포용 접속 비밀번호. 비워 두면 비밀번호 없이 열린다 (내 컴퓨터에서 개발할 때)
+APP_USER = os.getenv("APP_USER", "tashu").strip()
+APP_PASSWORD = os.getenv("APP_PASSWORD", "").strip()
+# 빌드한 화면(frontend/dist)이 있으면 서버가 같은 주소로 화면도 내보낸다
+FRONTEND_DIST = Path(os.getenv("FRONTEND_DIST", BASE_DIR.parent / "frontend" / "dist"))
