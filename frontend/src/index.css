@@ -175,6 +175,7 @@ details.conditions[open] summary { margin-bottom: 8px; }
 .mini-stats small { font-size: 11px; color: #868e96; }
 /* 경로 범례 */
 .legend i.ring { background: #fff; border: 2px solid #495057; box-sizing: border-box; }
+.legend i.square { border-radius: 2px; }
 .legend .trucks { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .legend .trucks em { font-style: normal; font-weight: 700; }
 .banner.error { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -187,9 +188,13 @@ details.conditions[open] summary { margin-bottom: 8px; }
 /* 트럭 경로: 진행 방향 화살표, 싣는 순서 번호 */
 .route-arrow { background: none; border: none; }
 .route-arrow div { font-size: 15px; line-height: 14px; text-align: center; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
-.route-seq { background: none; border: none; }
-.route-seq div { width: 16px; height: 16px; border: 2px solid; border-radius: 50%; background: #fff;
-  font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-sizing: content-box; margin: -1px; }
+/* 경로 번호: 싣는 곳 흰 동그라미 / 내리는 곳 색 네모 (같은 번호끼리 짝) */
+.route-stop { background: none; border: none; }
+.route-stop div { position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
+  min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; text-align: center;
+  font-size: 10px; font-weight: 700; line-height: 12px; box-shadow: 0 0 0 1px #fff; }
+.route-stop .pick { background: #fff; border: 2px solid; border-radius: 9px; }
+.route-stop .drop { color: #fff; border: 2px solid transparent; border-radius: 3px; }
 .truck li .leg { color: #868e96; margin-left: 4px; }
 
 .truck-basis { margin: 6px 0 0; font-size: 13px; }

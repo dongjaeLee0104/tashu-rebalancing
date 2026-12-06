@@ -53,9 +53,26 @@ const arrowIcon = (color: string, deg: number) =>
   L.divIcon({ className: 'route-arrow', iconSize: [14, 14], iconAnchor: [7, 7],
     html: `<div style="transform:rotate(${deg}deg);color:${color}">▲</div>` })
 
-const seqIcon = (color: string, seq: number) =>
-  L.divIcon({ className: 'route-seq', iconSize: [18, 18], iconAnchor: [9, 9],
-    html: `<div style="border-color:${color};color:${color}">${seq}</div>` })
+/** 번호 표시: 싣는 곳 = 흰 동그라미, 내리는 곳 = 트럭 색 네모. 같은 번호끼리 한 작업(짝). 3개 넘으면 "2·3·5+2" */
+const stopLabel = (seqs: number[]) => seqs.slice(0, 3).join('·') + (seqs.length > 3 ? `+${seqs.length - 3}` : '')
+const stopIcon = (kind: 'pick' | 'drop', color: string, seqs: number[]) =>
+  L.divIcon({ className: 'route-stop', iconSize: [0, 0],
+    html: kind === 'pick'
+      ? `<div class="pick" style="border-color:${color};color:${color}">${stopLabel(seqs)}</div>`
+      : `<div class="drop" style="background:${color}">${stopLabel(seqs)}</div>` })
+
+/** 트럭·대여소·역할(싣기/내리기)별로 작업을 묶는다 (한 곳에서 여러 번이면 번호를 합쳐 하나만 그리게) */
+function groupStops(tasks: Task[]) {
+  const g = new Map<string, { kind: 'pick' | 'drop'; truck: number; st: Task['src']; jobs: Task[] }>()
+  for (const t of tasks) {
+    for (const [kind, st] of [['pick', t.src], ['drop', t.dst]] as const) {
+      const k = `${kind}-${t.truck}-${st.id}`
+      if (!g.has(k)) g.set(k, { kind, truck: t.truck, st, jobs: [] })
+      g.get(k)!.jobs.push(t)
+    }
+  }
+  return [...g.entries()]
+}
 
 const pinIcon = L.divIcon({ className: 'sel-pin', iconSize: [44, 44], iconAnchor: [22, 22],
   html: '<div class="ring"></div><div class="dot"></div>' })
@@ -162,17 +179,20 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
           arrow && <Marker key={`r-${t.truck}-${t.seq}`} position={arrow.at} icon={arrowIcon(color, arrow.deg)} interactive={false} />,
         ]
       })}
-      {tasks?.flatMap((t) => {
-        const color = TRUCK_COLORS[(t.truck - 1) % TRUCK_COLORS.length]
-        return [
-          <Marker key={`s-${t.truck}-${t.seq}`} position={[t.src.lat, t.src.lon]} icon={seqIcon(color, t.seq)}>
-            <Tooltip>트럭 {t.truck}호 {t.seq}번째 싣는 곳: {t.src.name} ({t.bikes}대)</Tooltip>
-          </Marker>,
-          <CircleMarker key={`d-${t.truck}-${t.seq}`} center={[t.dst.lat, t.dst.lon]} radius={6}
-            pathOptions={{ color, fillColor: color, fillOpacity: 1, weight: 2 }}>
-            <Tooltip>내리는 곳: {t.dst.name} ({t.bikes}대)</Tooltip>
-          </CircleMarker>,
-        ]
+      {tasks && groupStops(tasks).map(([k, { kind, truck, st, jobs }]) => {
+        const color = TRUCK_COLORS[(truck - 1) % TRUCK_COLORS.length]
+        const verb = kind === 'pick' ? '싣기' : '내리기'
+        return (
+          <Marker key={k} position={[st.lat, st.lon]} icon={stopIcon(kind, color, jobs.map((t) => t.seq))}
+            zIndexOffset={kind === 'pick' ? 200 : 100}>
+            <Tooltip>
+              <b>{st.name}</b> · 트럭 {truck}호 {kind === 'pick' ? '싣는 곳' : '내리는 곳'}
+              {jobs.map((t) => (
+                <div key={t.seq}>{t.seq}번: {t.bikes}대 {verb} {kind === 'pick' ? `→ ${t.dst.name}` : `← ${t.src.name}`}</div>
+              ))}
+            </Tooltip>
+          </Marker>
+        )
       })}
       {selectedStation && <SelectedPin station={selectedStation} tasks={tasks} />}
     </MapContainer>
