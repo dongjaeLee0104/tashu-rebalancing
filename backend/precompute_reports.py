@@ -9,7 +9,7 @@ from app.report import PRECOMPUTED, compute_report, report_key
 
 out = {}
 for window in ("am", "day", "pm"):
-    for trucks in (1, 2, 3, 4):
+    for trucks in range(1, 7):   # 추천 트럭 수(1~6)대로 화면이 바뀌므로 모두
         t = time.time()
         args = (window, BASE_STOCK, trucks, 20, 2, "estimated")
         out[report_key(*args)] = compute_report(*args)
