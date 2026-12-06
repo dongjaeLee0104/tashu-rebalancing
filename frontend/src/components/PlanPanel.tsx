@@ -94,6 +94,8 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
   const totalKm = plan?.route_km.reduce((a, b) => a + b, 0) ?? 0
   const road = plan?.routing === 'road'
   const listRef = useRef<HTMLDivElement>(null)
+  // 고른 대여소에 들르는 트럭: 목록에서도 나머지 트럭은 흐리게
+  const focusTrucks = new Set(plan?.tasks.filter((t) => t.src.id === selected || t.dst.id === selected).map((t) => t.truck) ?? [])
   // 지도에서 고르면 목록의 그 작업이 보이게 (이미 다 보이면 움직이지 않음)
   useEffect(() => {
     if (selected) revealRow(listRef.current?.querySelector('li.on'))
@@ -143,7 +145,7 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
             {plan.tasks.length === 0 && <p className="hint">옮길 곳이 없습니다.</p>}
             <div ref={listRef}>
             {[...byTruck.entries()].map(([truck, tasks]) => (
-              <div key={truck} className="truck">
+              <div key={truck} className={`truck${focusTrucks.size && !focusTrucks.has(truck) ? ' dim' : ''}`}>
                 <div className="truck-head" style={{ color: TRUCK_COLORS[(truck - 1) % TRUCK_COLORS.length] }}>
                   ● 트럭 {truck}호 · {tasks.reduce((a, t) => a + t.bikes, 0)}대 · {plan.route_km[truck - 1]?.toFixed(1)}km
                   {plan.route_min?.[truck - 1] != null && ` · 운전 약 ${fmtMin(plan.route_min[truck - 1])}`}

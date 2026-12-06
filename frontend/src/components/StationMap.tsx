@@ -123,6 +123,9 @@ function FlyTo({ station }: { station?: Station }) {
 export function StationMap({ stations, items, showActual, threshold, selected, onSelect, tasks, onClear }: Props) {
   const planMode = !!tasks
   const selectedStation = stations.find((s) => s.id === selected)
+  // 고른 대여소에 들르는 트럭 (경로 화면): 그 트럭만 진하게, 나머지는 흐리게
+  const focus = new Set((tasks ?? []).filter((t) => t.src.id === selected || t.dst.id === selected).map((t) => t.truck))
+  const orderedTasks = tasks && [...tasks].sort((a, b) => Number(focus.has(a.truck)) - Number(focus.has(b.truck)))
   // 보통 → 위험 순서로 그려서 위험 대여소가 위에 보이게
   const rows = stations
     .map((s) => {
@@ -174,8 +177,10 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
           </Tooltip>
         </CircleMarker>
       ))}
-      {tasks?.map((t) => {
+      {orderedTasks?.map((t) => {
         const color = TRUCK_COLORS[(t.truck - 1) % TRUCK_COLORS.length]
+        const dim = focus.size > 0 && !focus.has(t.truck)   // 고른 대여소에 들르지 않는 트럭은 흐리게
+        const f = focus.has(t.truck) ? 'f' : dim ? 'd' : 'n'  // key 에 넣어 강조한 트럭을 맨 위에 다시 그리게
         const go: LatLon[] = t.path ?? [[t.src.lat, t.src.lon], [t.dst.lat, t.dst.lon]]
         const arrow = midArrow(go)
         const dist = t.road_km != null ? ` · 도로 ${t.road_km.toFixed(1)}km` : ''
@@ -183,30 +188,34 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
         return [
           // 빈 차 이동: 흰 테두리 위에 트럭 색 점선 (지도 도로 색에 묻히지 않게)
           t.approach && (
-            <Polyline key={`ab-${t.truck}-${t.seq}`} positions={t.approach} interactive={false}
-              pathOptions={{ color: '#fff', weight: 6, opacity: 0.9 }} />
+            <Polyline key={`ab-${f}-${t.truck}-${t.seq}`} positions={t.approach} interactive={false}
+              pathOptions={{ color: '#fff', weight: 6, opacity: dim ? 0.2 : 0.9 }} />
           ),
           t.approach && (
-            <Polyline key={`a-${t.truck}-${t.seq}`} positions={t.approach}
-              pathOptions={{ color, weight: 3.5, opacity: 0.95, dashArray: '8 7', lineCap: 'butt' }}>
+            <Polyline key={`a-${f}-${t.truck}-${t.seq}`} positions={t.approach}
+              pathOptions={{ color, weight: 3.5, opacity: dim ? 0.15 : 0.95, dashArray: '8 7', lineCap: 'butt' }}>
               <Tooltip sticky>트럭 {t.truck}호: 빈 차로 {t.src.name}(으)로 이동{t.approach_km != null ? ` · ${t.approach_km.toFixed(1)}km` : ''}</Tooltip>
             </Polyline>
           ),
-          <Polyline key={`g-${t.truck}-${t.seq}`} positions={go}
-            pathOptions={{ color, weight: 3 + Math.min(t.bikes, 10) * 0.3, opacity: 0.9, dashArray: t.path ? undefined : '6 4' }}>
+          <Polyline key={`g-${f}-${t.truck}-${t.seq}`} positions={go}
+            pathOptions={{ color, weight: (3 + Math.min(t.bikes, 10) * 0.3) * (f === 'f' ? 1.3 : 1), opacity: dim ? 0.15 : 0.9,
+              dashArray: t.path ? undefined : '6 4' }}>
             <Tooltip sticky>
               트럭 {t.truck}호 {t.seq}번째: {t.src.name} → {t.dst.name} <b>{t.bikes}대</b>{dist}{time}
             </Tooltip>
           </Polyline>,
-          arrow && <Marker key={`r-${t.truck}-${t.seq}`} position={arrow.at} icon={arrowIcon(color, arrow.deg)} interactive={false} />,
+          arrow && <Marker key={`r-${t.truck}-${t.seq}`} position={arrow.at} icon={arrowIcon(color, arrow.deg)} interactive={false}
+            opacity={dim ? 0.2 : 1} zIndexOffset={f === 'f' ? 1000 : 0} />,
         ]
       })}
       {tasks && groupStops(tasks).map(([k, { kind, truck, st, jobs }]) => {
         const color = TRUCK_COLORS[(truck - 1) % TRUCK_COLORS.length]
         const verb = kind === 'pick' ? '싣기' : '내리기'
+        const dim = focus.size > 0 && !focus.has(truck)
         return (
           <Marker key={k} position={[st.lat, st.lon]} icon={stopIcon(kind, color, jobs.map((t) => t.seq))}
-            zIndexOffset={kind === 'pick' ? 200 : 100} eventHandlers={{ click: () => onSelect(st.id) }}>
+            opacity={dim ? 0.25 : 1}
+            zIndexOffset={(kind === 'pick' ? 200 : 100) + (focus.has(truck) ? 1000 : 0)} eventHandlers={{ click: () => onSelect(st.id) }}>
             <Tooltip>
               <b>{st.name}</b> · 트럭 {truck}호 {kind === 'pick' ? '싣는 곳' : '내리는 곳'}
               {jobs.map((t) => (
