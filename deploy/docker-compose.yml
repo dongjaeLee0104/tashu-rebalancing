@@ -3,9 +3,17 @@ services:
   app:
     build: ..
     env_file: .env            # KMA_API_KEY, TASHU_API_KEY, APP_PASSWORD (deploy/.env, 저장소에 올리지 않음)
+    environment:
+      OSRM_URL: http://osrm:5000   # 같은 compose 안의 길찾기 엔진 (바깥에는 열지 않음)
     volumes:
       - ./models:/app/backend/artifacts/live/models:ro   # 실시간용 모델 파일 (내 컴퓨터에서 복사)
     restart: unless-stopped   # 서버가 재부팅돼도 다시 켜짐
+  osrm:                       # 실제 도로 경로 (OpenStreetMap, 대전 주변). 데이터 준비: deploy/osrm/prepare.sh
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    command: osrm-routed --algorithm mld --max-viaroute-size 1000 /data/daejeon.osrm
+    volumes:
+      - ./osrm:/data:ro
+    restart: unless-stopped
   caddy:                      # https 주소를 자동으로 만들어 주는 문지기
     image: caddy:2
     ports: ["80:80", "443:443"]

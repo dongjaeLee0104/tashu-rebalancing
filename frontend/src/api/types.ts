@@ -80,7 +80,12 @@ export interface Task {
   src: StationRef
   dst: StationRef
   bikes: number
-  km: number
+  km: number                 // 직선거리
+  path?: [number, number][] | null       // 싣고 가는 도로 경로 (길찾기 실패 시 없음)
+  road_km?: number | null
+  road_min?: number | null               // 예상 시간 (실시간 교통 미반영)
+  approach?: [number, number][] | null   // 앞 작업의 내린 곳 → 이 싣는 곳 (빈 차 이동)
+  approach_km?: number | null
 }
 
 export interface SimResult {
@@ -101,6 +106,8 @@ export interface Rebalance {
   tasks: Task[]
   effect: { none?: SimResult; plan?: SimResult }   // 실시간 모드에서는 비어 있음
   stock_basis?: string | null
+  route_min?: number[] | null       // 트럭별 예상 운전 시간(분), 도로 경로일 때
+  routing?: 'road' | 'straight'     // road: 실제 도로(OSRM) / straight: 직선
 }
 
 export interface TruckOption {

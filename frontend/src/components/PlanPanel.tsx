@@ -47,7 +47,7 @@ function NumField({ label, value, min, max, onChange, unit }: {
 /** 추천 경로를 엑셀에서 열 수 있는 CSV로 (운영팀 시스템에 넣어 쓰는 용도) */
 function downloadCsv(plan: Rebalance) {
   const head = ['트럭', '순서', '싣는 곳', '싣는 곳 ID', '내리는 곳', '내리는 곳 ID', '자전거(대)', '거리(km)']
-  const rows = plan.tasks.map((t) => [t.truck, t.seq, t.src.name, t.src.id, t.dst.name, t.dst.id, t.bikes, t.km])
+  const rows = plan.tasks.map((t) => [t.truck, t.seq, t.src.name, t.src.id, t.dst.name, t.dst.id, t.bikes, t.road_km ?? t.km])
   const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
   const csv = '﻿' + [head, ...rows].map((r) => r.map(esc).join(',')).join('\r\n')   // BOM: 엑셀에서 한글이 깨지지 않게
   const a = document.createElement('a')
@@ -56,6 +56,8 @@ function downloadCsv(plan: Rebalance) {
   a.click()
   URL.revokeObjectURL(a.href)
 }
+
+const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}시간 ${Math.round(m % 60)}분` : `${Math.round(m)}분`)
 
 export function PlanPanel({ live = false, liveStock = false, plan, loading, params, source, onParams, onSource, onSelect }: Props) {
   const set = (k: 'base_stock' | 'trucks' | 'capacity' | 'rounds') => (v: number) => onParams({ ...params, [k]: v })
@@ -69,6 +71,7 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
   const sources = live ? SOURCE_ORDER.filter((s) => s === 'ai_safe' || s === 'ai') : SOURCE_ORDER
   const savedPct = none ? ((none - after) / none) * 100 : 0
   const totalKm = plan?.route_km.reduce((a, b) => a + b, 0) ?? 0
+  const road = plan?.routing === 'road'
 
   return (
     <div className="plan">
@@ -82,7 +85,7 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
             </div>
             <div className="card">
               <div className="label">트럭 이동 거리 (합계)</div>
-              <div className="value">{totalKm.toFixed(0)}km</div>
+              <div className="value">{totalKm.toFixed(0)}km<small> {road ? '도로 기준' : '직선 기준'}</small></div>
             </div>
             {plan.effect.none && <div className="card wide">
               <div className="label">자전거가 없어 못 빌린 건수 (이날 실제 기록으로 계산)</div>
@@ -99,14 +102,17 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
               {plan.tasks.length > 0 && <button className="pill" onClick={() => downloadCsv(plan)}>엑셀(CSV)로 내보내기</button>}
             </div>
             <p className="hint" style={{ marginTop: 4 }}>
-              ○ 싣는 곳 → ● 내리는 곳. 이름을 누르면 지도에서 보여줍니다.
+              ①②③ 순서로 싣는 곳 → ● 내리는 곳. 지도의 실선은 싣고 가는 길, 연한 점선은 빈 차로 다음 곳에 가는 길입니다.
+              이름을 누르면 지도에서 보여줍니다.
               {plan.stock_basis ? ` 재고 기준: ${plan.stock_basis}.` : ''}
+              {road ? ' 경로는 OpenStreetMap 도로 기준 예상이며 실시간 교통은 반영하지 않습니다.' : ' 길찾기를 쓸 수 없어 직선으로 표시했습니다.'}
             </p>
             {plan.tasks.length === 0 && <p className="hint">옮길 곳이 없습니다.</p>}
             {[...byTruck.entries()].map(([truck, tasks]) => (
               <div key={truck} className="truck">
                 <div className="truck-head" style={{ color: TRUCK_COLORS[(truck - 1) % TRUCK_COLORS.length] }}>
                   ● 트럭 {truck}호 · {tasks.reduce((a, t) => a + t.bikes, 0)}대 · {plan.route_km[truck - 1]?.toFixed(1)}km
+                  {plan.route_min?.[truck - 1] != null && ` · 운전 약 ${fmtMin(plan.route_min[truck - 1])}`}
                 </div>
                 <ol>
                   {tasks.map((t) => (
@@ -115,6 +121,7 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
                       <span className="arrow"> → </span>
                       <button className="link" onClick={() => onSelect(t.dst.id)}>{t.dst.name}</button>
                       <b className="bikes">{t.bikes}대</b>
+                      {t.road_km != null && <small className="leg"> {t.road_km.toFixed(1)}km</small>}
                     </li>
                   ))}
                 </ol>

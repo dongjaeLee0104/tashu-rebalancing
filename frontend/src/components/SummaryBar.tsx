@@ -82,7 +82,7 @@ export function SummaryBar({ live, title, sub, weather, forecast, liveMeta, thre
         <div className="slabel">추천 트럭</div>
         <div className="svalue">{trucksLoading && !trucks ? '…' : trucks ? `${trucks.recommended}대` : '-'}</div>
         <div className="ssub">
-          {rec ? `자전거 ${rec.moved}대 옮김 · ${rec.route_km.toFixed(0)}km` : trucksLoading ? '계산 중' : ''}
+          {rec ? `자전거 ${rec.moved}대 옮김` : trucksLoading ? '계산 중' : ''}
           {rec?.saved_rentals != null ? ` · 실제로 ${rec.saved_rentals}건 살림` : ''}
         </div>
       </button>

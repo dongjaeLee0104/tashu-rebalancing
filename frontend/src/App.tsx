@@ -270,14 +270,14 @@ export default function App() {
             selected={selected} onSelect={setSelected} tasks={tab === 'plan' ? plan?.tasks ?? [] : undefined} />
           {tab === 'plan' && plan ? (
             <div className="legend">
-              <span><i className="ring" />싣는 곳</span>
+              <span><i className="ring" />①② 싣는 순서</span>
               <span><i style={{ background: '#495057' }} />내리는 곳</span>
               <span className="trucks">
                 {[...new Set(plan.tasks.map((t) => t.truck))].map((t) => (
                   <em key={t} style={{ color: TRUCK_COLORS[(t - 1) % TRUCK_COLORS.length] }}>━ {t}호</em>
                 ))}
               </span>
-              <small>선 색 = 트럭, 점선 방향으로 옮겨요</small>
+              <small>실선 = 싣고 가는 길(▲ 방향), 연한 점선 = 빈 차 이동</small>
             </div>
           ) : (
             <div className="legend">

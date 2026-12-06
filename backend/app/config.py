@@ -21,3 +21,6 @@ APP_USER = os.getenv("APP_USER", "tashu").strip()
 APP_PASSWORD = os.getenv("APP_PASSWORD", "").strip()
 # 빌드한 화면(frontend/dist)이 있으면 서버가 같은 주소로 화면도 내보낸다
 FRONTEND_DIST = Path(os.getenv("FRONTEND_DIST", BASE_DIR.parent / "frontend" / "dist"))
+# 실제 도로 경로용 OSRM 주소. 배포 서버는 docker compose 안의 osrm, 비우면 직선으로 그린다
+# 기본값은 OSRM 공개 시험 서버 (개발용: 느리고 가끔 멈춤, 실제 서비스에는 쓰지 말 것)
+OSRM_URL = os.getenv("OSRM_URL", "https://router.project-osrm.org").strip().rstrip("/")

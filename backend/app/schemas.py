@@ -144,7 +144,12 @@ class Task(BaseModel):
     src: StationRef
     dst: StationRef
     bikes: int
-    km: float
+    km: float                                  # 직선거리
+    path: list[list[float]] | None = None      # 싣고 가는 도로 경로 [[lat, lon], …] (길찾기 실패 시 없음)
+    road_km: float | None = None
+    road_min: float | None = None              # 예상 시간 (실시간 교통 미반영)
+    approach: list[list[float]] | None = None  # 앞 작업의 내린 곳 → 이 싣는 곳 (빈 차 이동)
+    approach_km: float | None = None
 
 
 class SimResult(BaseModel):
@@ -174,6 +179,8 @@ class Rebalance(BaseModel):
     route_km: list[float]
     tasks: list[Task]
     effect: dict[str, SimResult]   # none(재배치 안 함) / plan(이 계획)
+    route_min: list[float] | None = None   # 트럭별 예상 운전 시간 (도로 경로일 때)
+    routing: str = "straight"              # road: 실제 도로(OSRM) / straight: 직선
     stock_basis: str | None = None
 
 

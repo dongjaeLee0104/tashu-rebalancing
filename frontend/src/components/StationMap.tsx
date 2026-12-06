@@ -1,6 +1,7 @@
+import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useEffect } from 'react'
-import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import type { ForecastItem, Risk, Station, Task } from '../api/types'
 import { TRUCK_COLORS } from './PlanPanel'
 
@@ -26,6 +27,35 @@ interface Props {
 }
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
+
+type LatLon = [number, number]
+
+/** 경로 중간 지점과 그곳의 진행 방향(도, 북쪽 0 시계방향) — 방향 화살표용 */
+function midArrow(path: LatLon[]): { at: LatLon; deg: number } | null {
+  if (path.length < 2) return null
+  const seg = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], (p[1] - path[i][1]) * Math.cos((p[0] * Math.PI) / 180)))
+  const half = seg.reduce((a, b) => a + b, 0) / 2
+  let acc = 0
+  for (let i = 0; i < seg.length; i++) {
+    if (acc + seg[i] >= half && seg[i] > 0) {
+      const f = (half - acc) / seg[i]
+      const [a, b] = [path[i], path[i + 1]]
+      const at: LatLon = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+      const deg = (Math.atan2((b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), b[0] - a[0]) * 180) / Math.PI
+      return { at, deg }
+    }
+    acc += seg[i]
+  }
+  return null
+}
+
+const arrowIcon = (color: string, deg: number) =>
+  L.divIcon({ className: 'route-arrow', iconSize: [14, 14], iconAnchor: [7, 7],
+    html: `<div style="transform:rotate(${deg}deg);color:${color}">▲</div>` })
+
+const seqIcon = (color: string, seq: number) =>
+  L.divIcon({ className: 'route-seq', iconSize: [18, 18], iconAnchor: [9, 9],
+    html: `<div style="border-color:${color};color:${color}">${seq}</div>` })
 
 function riskOf(net: number, threshold: number): Risk {
   return net >= threshold ? 'shortage' : net <= -threshold ? 'surplus' : 'normal'
@@ -92,22 +122,32 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
       ))}
       {tasks?.map((t) => {
         const color = TRUCK_COLORS[(t.truck - 1) % TRUCK_COLORS.length]
-        return (
-          <Polyline key={`${t.truck}-${t.seq}`} positions={[[t.src.lat, t.src.lon], [t.dst.lat, t.dst.lon]]}
-            pathOptions={{ color, weight: 2 + Math.min(t.bikes, 10) * 0.4, opacity: 0.85, dashArray: '6 4' }}>
+        const go: LatLon[] = t.path ?? [[t.src.lat, t.src.lon], [t.dst.lat, t.dst.lon]]
+        const arrow = midArrow(go)
+        const dist = t.road_km != null ? ` · 도로 ${t.road_km.toFixed(1)}km` : ''
+        const time = t.road_min != null ? ` · 약 ${Math.max(1, Math.round(t.road_min))}분` : ''
+        return [
+          t.approach && (
+            <Polyline key={`a-${t.truck}-${t.seq}`} positions={t.approach}
+              pathOptions={{ color, weight: 2, opacity: 0.45, dashArray: '4 6' }}>
+              <Tooltip sticky>트럭 {t.truck}호: 빈 차로 {t.src.name}(으)로 이동{t.approach_km != null ? ` · ${t.approach_km.toFixed(1)}km` : ''}</Tooltip>
+            </Polyline>
+          ),
+          <Polyline key={`g-${t.truck}-${t.seq}`} positions={go}
+            pathOptions={{ color, weight: 3 + Math.min(t.bikes, 10) * 0.3, opacity: 0.9, dashArray: t.path ? undefined : '6 4' }}>
             <Tooltip sticky>
-              트럭 {t.truck}호 {t.seq}번째: {t.src.name} → {t.dst.name} <b>{t.bikes}대</b>
+              트럭 {t.truck}호 {t.seq}번째: {t.src.name} → {t.dst.name} <b>{t.bikes}대</b>{dist}{time}
             </Tooltip>
-          </Polyline>
-        )
+          </Polyline>,
+          arrow && <Marker key={`r-${t.truck}-${t.seq}`} position={arrow.at} icon={arrowIcon(color, arrow.deg)} interactive={false} />,
+        ]
       })}
       {tasks?.flatMap((t) => {
         const color = TRUCK_COLORS[(t.truck - 1) % TRUCK_COLORS.length]
         return [
-          <CircleMarker key={`s-${t.truck}-${t.seq}`} center={[t.src.lat, t.src.lon]} radius={5}
-            pathOptions={{ color, fillColor: '#fff', fillOpacity: 1, weight: 2 }}>
-            <Tooltip>싣는 곳: {t.src.name} ({t.bikes}대)</Tooltip>
-          </CircleMarker>,
+          <Marker key={`s-${t.truck}-${t.seq}`} position={[t.src.lat, t.src.lon]} icon={seqIcon(color, t.seq)}>
+            <Tooltip>트럭 {t.truck}호 {t.seq}번째 싣는 곳: {t.src.name} ({t.bikes}대)</Tooltip>
+          </Marker>,
           <CircleMarker key={`d-${t.truck}-${t.seq}`} center={[t.dst.lat, t.dst.lon]} radius={6}
             pathOptions={{ color, fillColor: color, fillOpacity: 1, weight: 2 }}>
             <Tooltip>내리는 곳: {t.dst.name} ({t.bikes}대)</Tooltip>

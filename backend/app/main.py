@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, kma, live, schemas, tashu
+from . import config, kma, live, routing, schemas, tashu
 from .config import CORS_ORIGINS, DEFAULT_DATE, RISK_THRESHOLD
 from .data import WINDOWS, get_store, window_forecast
 from .projection import project_stock
@@ -233,15 +233,31 @@ def plan_response(d: pd.Timestamp, window: str, source: str, p: Params, plan, ef
         r = st.loc[i]
         return schemas.StationRef(id=i, name=r["name"], lat=float(r.lat), lon=float(r.lon))
 
-    tasks = [
-        schemas.Task(truck=t + 1, seq=k + 1, src=ref(m.src), dst=ref(m.dst), bikes=m.bikes, km=round(m.km, 2))
-        for t, route in enumerate(plan.routes) for k, m in enumerate(route)
-    ]
+    tasks, route_km, route_min, road = [], [], [], bool(plan.routes)
+    for t, route in enumerate(plan.routes):
+        # 정류장: 싣는 곳1 → 내리는 곳1 → 싣는 곳2 → 내리는 곳2 … (구간 0, 2, 4…는 싣고 가기, 1, 3…은 빈 차 이동)
+        stops = [xy for m in route for xy in ((st.at[m.src, "lat"], st.at[m.src, "lon"]), (st.at[m.dst, "lat"], st.at[m.dst, "lon"]))]
+        legs = routing.truck_legs(stops)
+        road = road and legs is not None
+        for k, m in enumerate(route):
+            task = schemas.Task(truck=t + 1, seq=k + 1, src=ref(m.src), dst=ref(m.dst), bikes=m.bikes, km=round(m.km, 2))
+            if legs:
+                go = legs[2 * k]
+                task.path, task.road_km, task.road_min = go["path"], round(go["km"], 2), round(go["min"], 1)
+                if k:
+                    back = legs[2 * k - 1]
+                    task.approach, task.approach_km = back["path"], round(back["km"], 2)
+            tasks.append(task)
+        if legs:
+            route_km.append(round(sum(g["km"] for g in legs), 1))
+            route_min.append(round(sum(g["min"] for g in legs)))
+    if not road:   # 한 대라도 길찾기에 실패하면 거리는 모두 직선 기준으로 (트럭끼리 비교가 맞게)
+        route_km, route_min = [round(k, 1) for k in plan.route_km], None
     return schemas.Rebalance(
         date=d.date().isoformat(), window=window, source=source,
         params=schemas.RebalanceParams(**p.__dict__, budget=p.budget),
         total_need=plan.total_need, moved=sum(m.bikes for m in plan.moves),
-        route_km=[round(k, 1) for k in plan.route_km], tasks=tasks,
+        route_km=route_km, tasks=tasks, route_min=route_min, routing="road" if road else "straight",
         effect={k: schemas.SimResult(**v) for k, v in effect.items()},
     )
 

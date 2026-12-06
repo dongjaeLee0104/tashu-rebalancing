@@ -183,3 +183,11 @@ details.conditions[open] summary { margin-bottom: 8px; }
 /* 넓은 화면에서는 오른쪽 칸을 조금 넓게 */
 @media (min-width: 1300px) { main { grid-template-columns: 1fr 440px; } }
 .mini-stats b { font-size: 15px; white-space: nowrap; }
+
+/* 트럭 경로: 진행 방향 화살표, 싣는 순서 번호 */
+.route-arrow { background: none; border: none; }
+.route-arrow div { font-size: 15px; line-height: 14px; text-align: center; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
+.route-seq { background: none; border: none; }
+.route-seq div { width: 16px; height: 16px; border: 2px solid; border-radius: 50%; background: #fff;
+  font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-sizing: content-box; margin: -1px; }
+.truck li .leg { color: #868e96; margin-left: 4px; }

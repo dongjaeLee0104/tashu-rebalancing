@@ -42,7 +42,7 @@ export function TruckChart({ advice, loading, current, onPick }: Props) {
             <Tooltip cursor={{ fill: '#f8f9fa' }} formatter={(v) => [`${v}대`, '옮기는 자전거']}
               labelFormatter={(l, p) => {
                 const o = p?.[0]?.payload
-                return o ? `트럭 ${l} · ${o.route_km.toFixed(0)}km${o.saved_rentals !== null ? ` · 실제로 ${o.saved_rentals}건 살림` : ''}` : l
+                return o ? `트럭 ${l} · 자전거 ${o.moved}대${o.saved_rentals !== null ? ` · 실제로 ${o.saved_rentals}건 살림` : ''}` : l
               }} />
             <Bar dataKey="moved" radius={[4, 4, 0, 0]} cursor="pointer" onClick={(d) => onPick((d as unknown as { trucks: number }).trucks)}>
               {rows.map((r) => (
