@@ -181,9 +181,14 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
         const dist = t.road_km != null ? ` · 도로 ${t.road_km.toFixed(1)}km` : ''
         const time = t.road_min != null ? ` · 약 ${Math.max(1, Math.round(t.road_min))}분` : ''
         return [
+          // 빈 차 이동: 흰 테두리 위에 트럭 색 점선 (지도 도로 색에 묻히지 않게)
+          t.approach && (
+            <Polyline key={`ab-${t.truck}-${t.seq}`} positions={t.approach} interactive={false}
+              pathOptions={{ color: '#fff', weight: 6, opacity: 0.9 }} />
+          ),
           t.approach && (
             <Polyline key={`a-${t.truck}-${t.seq}`} positions={t.approach}
-              pathOptions={{ color, weight: 2, opacity: 0.45, dashArray: '4 6' }}>
+              pathOptions={{ color, weight: 3.5, opacity: 0.95, dashArray: '8 7', lineCap: 'butt' }}>
               <Tooltip sticky>트럭 {t.truck}호: 빈 차로 {t.src.name}(으)로 이동{t.approach_km != null ? ` · ${t.approach_km.toFixed(1)}km` : ''}</Tooltip>
             </Polyline>
           ),

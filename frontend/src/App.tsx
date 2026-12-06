@@ -327,7 +327,7 @@ export default function App() {
                   <em key={t} style={{ color: TRUCK_COLORS[(t - 1) % TRUCK_COLORS.length] }}>━ {t}호</em>
                 ))}
               </span>
-              <small>실선 = 싣고 가는 길(▲ 방향), 연한 점선 = 빈 차 이동</small>
+              <small>실선 = 싣고 가는 길(▲ 방향), 점선 = 빈 차 이동</small>
             </div>
           ) : (
             <div className="legend">
