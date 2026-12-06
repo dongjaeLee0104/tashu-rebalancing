@@ -194,3 +194,14 @@ details.conditions[open] summary { margin-bottom: 8px; }
 
 .truck-basis { margin: 6px 0 0; font-size: 13px; }
 .truck-basis .pill { margin-left: 4px; }
+
+/* 고른 대여소 표시 */
+.sel-pin { background: none; border: none; pointer-events: none; }
+.sel-pin .dot { position: absolute; left: 15px; top: 15px; width: 10px; height: 10px; border-radius: 50%;
+  background: #e03131; border: 2px solid #fff; box-shadow: 0 0 0 1px #e03131; }
+.sel-pin .ring { position: absolute; inset: 0; border-radius: 50%; border: 3px solid #e03131;
+  animation: sel-pulse 1.4s ease-out infinite; }
+@keyframes sel-pulse { from { transform: scale(0.3); opacity: 1; } to { transform: scale(1); opacity: 0; } }
+.leaflet-tooltip.sel-label { font-size: 12px; border: 1.5px solid #e03131; padding: 4px 8px; line-height: 1.45; }
+.leaflet-tooltip.sel-label b { font-size: 13px; }
+.link.on { font-weight: 700; color: #e03131; }

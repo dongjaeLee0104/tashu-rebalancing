@@ -326,7 +326,7 @@ export default function App() {
             <PlanPanel live={live} liveStock={liveMeta?.stock_mode === 'live'} plan={plan} loading={planLoading} params={planParams} source={planSource}
               recommended={trucks?.recommended ?? null} truckManual={truckManual} onAutoTrucks={() => setTruckManual(false)}
               onParams={(p) => { if (p.trucks !== planParams.trucks) setTruckManual(!trucks || p.trucks !== trucks.recommended); setPlanParams(p) }}
-              onSource={setPlanSource} onSelect={setSelected} />
+              onSource={setPlanSource} onSelect={setSelected} selected={selected} />
           )}
           {tab === 'report' && !live && <ReportPanel report={report} loading={reportLoading} windowLabel={curWin?.label ?? ''} />}
           {tab !== 'report' && selected && live && (

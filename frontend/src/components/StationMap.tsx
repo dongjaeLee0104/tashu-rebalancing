@@ -57,6 +57,25 @@ const seqIcon = (color: string, seq: number) =>
   L.divIcon({ className: 'route-seq', iconSize: [18, 18], iconAnchor: [9, 9],
     html: `<div style="border-color:${color};color:${color}">${seq}</div>` })
 
+const pinIcon = L.divIcon({ className: 'sel-pin', iconSize: [44, 44], iconAnchor: [22, 22],
+  html: '<div class="ring"></div><div class="dot"></div>' })
+
+/** 고른 대여소: 깜빡이는 원 + 항상 보이는 이름표 (경로 화면에서는 그곳에서 할 일도) */
+function SelectedPin({ station, tasks }: { station: Station; tasks?: Task[] }) {
+  const jobs = (tasks ?? []).flatMap((t) => [
+    ...(t.src.id === station.id ? [`트럭 ${t.truck}호 ${t.seq}번째 · ${t.bikes}대 싣기`] : []),
+    ...(t.dst.id === station.id ? [`트럭 ${t.truck}호 ${t.seq}번째 · ${t.bikes}대 내리기`] : []),
+  ])
+  return (
+    <Marker key={station.id} position={[station.lat, station.lon]} icon={pinIcon} zIndexOffset={2000} interactive={false}>
+      <Tooltip permanent direction="top" offset={[0, -18]} className="sel-label">
+        <b>{station.name}</b>
+        {jobs.map((j) => <div key={j}>{j}</div>)}
+      </Tooltip>
+    </Marker>
+  )
+}
+
 function riskOf(net: number, threshold: number): Risk {
   return net >= threshold ? 'shortage' : net <= -threshold ? 'surplus' : 'normal'
 }
@@ -71,6 +90,7 @@ function FlyTo({ station }: { station?: Station }) {
 
 export function StationMap({ stations, items, showActual, threshold, selected, onSelect, tasks }: Props) {
   const planMode = !!tasks
+  const selectedStation = stations.find((s) => s.id === selected)
   // 보통 → 위험 순서로 그려서 위험 대여소가 위에 보이게
   const rows = stations
     .map((s) => {
@@ -88,7 +108,7 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      <FlyTo station={stations.find((s) => s.id === selected)} />
+      <FlyTo station={selectedStation} />
       {rows.map(({ s, it, net, risk }) => (
         <CircleMarker
           key={s.id}
@@ -154,6 +174,7 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
           </CircleMarker>,
         ]
       })}
+      {selectedStation && <SelectedPin station={selectedStation} tasks={tasks} />}
     </MapContainer>
   )
 }

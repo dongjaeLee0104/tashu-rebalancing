@@ -29,6 +29,7 @@ interface Props {
   onParams: (p: PlanParams) => void
   onSource: (s: PlanSource) => void
   onSelect: (id: string) => void
+  selected?: string | null       // 지도에서 고른 대여소
   recommended?: number | null   // 추천 트럭 수
   truckManual?: boolean         // 사용자가 트럭 수를 직접 골랐나
   onAutoTrucks?: () => void     // 다시 추천 수로
@@ -63,7 +64,7 @@ function downloadCsv(plan: Rebalance) {
 const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}시간 ${Math.round(m % 60)}분` : `${Math.round(m)}분`)
 
 export function PlanPanel({ live = false, liveStock = false, plan, loading, params, source, onParams, onSource, onSelect,
-  recommended = null, truckManual = false, onAutoTrucks }: Props) {
+  recommended = null, truckManual = false, onAutoTrucks, selected = null }: Props) {
   const set = (k: 'base_stock' | 'trucks' | 'capacity' | 'rounds') => (v: number) => onParams({ ...params, [k]: v })
   const setStock = (stock: StockMode) => onParams({ ...params, stock })
   const canLive = live && liveStock
@@ -128,9 +129,9 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
                 <ol>
                   {tasks.map((t) => (
                     <li key={`${t.seq}`}>
-                      <button className="link" onClick={() => onSelect(t.src.id)}>{t.src.name}</button>
+                      <button className={`link${selected === t.src.id ? ' on' : ''}`} onClick={() => onSelect(t.src.id)}>{t.src.name}</button>
                       <span className="arrow"> → </span>
-                      <button className="link" onClick={() => onSelect(t.dst.id)}>{t.dst.name}</button>
+                      <button className={`link${selected === t.dst.id ? ' on' : ''}`} onClick={() => onSelect(t.dst.id)}>{t.dst.name}</button>
                       <b className="bikes">{t.bikes}대</b>
                       {t.road_km != null && <small className="leg"> {t.road_km.toFixed(1)}km</small>}
                     </li>
