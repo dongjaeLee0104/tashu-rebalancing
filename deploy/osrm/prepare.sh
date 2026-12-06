@@ -8,7 +8,7 @@ IMG=ghcr.io/project-osrm/osrm-backend:latest
 BBOX=127.15,36.10,127.65,36.60   # 서,남,동,북 (대전 + 둘레)
 [ -f south-korea.osm.pbf ] || curl -fL -o south-korea.osm.pbf https://download.geofabrik.de/asia/south-korea-latest.osm.pbf
 command -v osmium >/dev/null || sudo apt-get install -y -qq osmium-tool
-osmium extract -b "$BBOX" south-korea.osm.pbf -o daejeon.osm.pbf --overwrite
+osmium extract -s simple -b "$BBOX" south-korea.osm.pbf -o daejeon.osm.pbf --overwrite
 sudo docker run --rm -v "$PWD:/data" "$IMG" osrm-extract -p /opt/car.lua /data/daejeon.osm.pbf
 sudo docker run --rm -v "$PWD:/data" "$IMG" osrm-partition /data/daejeon.osrm
 sudo docker run --rm -v "$PWD:/data" "$IMG" osrm-customize /data/daejeon.osrm
