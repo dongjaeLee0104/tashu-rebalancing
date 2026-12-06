@@ -331,11 +331,11 @@ export default function App() {
           {tab === 'report' && !live && <ReportPanel report={report} loading={reportLoading} windowLabel={curWin?.label ?? ''} />}
           {tab !== 'report' && selected && live && (
             <LiveStationDetail id={selected} date={liveDate} window={liveWin} item={itemMap.get(selected)}
-              onClose={() => setSelected(null)} />
+              onClose={() => setSelected(null)} autoScroll={tab !== 'plan'} />
           )}
           {tab !== 'report' && selected && !live && curWin && (
             <StationDetail id={selected} date={replayDate} windowRange={[curWin.start, curWin.end]} item={itemMap.get(selected)}
-              onClose={() => setSelected(null)} />
+              onClose={() => setSelected(null)} autoScroll={tab !== 'plan'} />
           )}
           {tab === 'risk' && forecast && (
             <RiskList items={forecast.items} stockBasis={forecast.risk_basis === 'stock'} stations={stationMap} selected={selected} onSelect={setSelected}

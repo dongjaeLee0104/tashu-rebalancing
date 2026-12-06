@@ -9,17 +9,18 @@ interface Props {
   windowRange: [number, number]
   item?: ForecastItem
   onClose: () => void
+  autoScroll?: boolean   // 고르면 카드로 스크롤 (경로 화면에서는 목록 자리를 지키려고 끔)
 }
 
-export function StationDetail({ id, date, windowRange, item, onClose }: Props) {
+export function StationDetail({ id, date, windowRange, item, onClose, autoScroll = true }: Props) {
   const [data, setData] = useState<StationHourly | null>(null)
   const [error, setError] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
 
   // 대여소를 고르면 그래프가 보이도록 스크롤
   useEffect(() => {
-    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [id])
+    if (autoScroll) ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [id, autoScroll])
 
   useEffect(() => {
     let alive = true

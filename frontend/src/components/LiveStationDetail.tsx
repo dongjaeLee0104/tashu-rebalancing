@@ -12,17 +12,18 @@ interface Props {
   window: LiveWindow
   item?: ForecastItem     // 고른 시간대의 이 대여소 예측 (재고·모자랄 대수 포함)
   onClose: () => void
+  autoScroll?: boolean   // 고르면 카드로 스크롤 (경로 화면에서는 목록 자리를 지키려고 끔)
 }
 
 // 실시간 모드 대여소 카드: 지금 재고 · 거치대 · 시작 때 예상 재고 · 판단, 아래는 며칠치 예측
-export function LiveStationDetail({ id, date, window, item, onClose }: Props) {
+export function LiveStationDetail({ id, date, window, item, onClose, autoScroll = true }: Props) {
   const [data, setData] = useState<LiveStation | null>(null)
   const [error, setError] = useState<string | null>(null)
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }, [id])
+    if (autoScroll) ref.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [id, autoScroll])
 
   useEffect(() => {
     let alive = true
