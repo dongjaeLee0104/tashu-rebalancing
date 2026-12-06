@@ -23,6 +23,12 @@ sudo usermod -aG docker ubuntu   # 다시 접속하면 sudo 없이 docker
 git clone https://github.com/dongjaeLee0104/tashu-rebalancing.git
 ```
 
+## 2-1. 길찾기 엔진 도로 데이터 (서버에서 한 번, 약 3분)
+```bash
+cd ~/tashu-rebalancing/deploy/osrm && bash prepare.sh   # 대한민국 지도 → 대전 주변만 잘라 자동차 경로용으로 계산 (78MB)
+```
+없으면 트럭 경로를 직선으로 그린다 (osrm 컨테이너는 계속 재시작만 함)
+
 ## 3. 모델 파일 복사 (내 컴퓨터에서)
 ```
 scp -i <private key> backend/artifacts/live/models/* ubuntu@<서버 IP>:~/tashu-rebalancing/deploy/models/
