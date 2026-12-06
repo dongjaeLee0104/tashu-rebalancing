@@ -6,6 +6,8 @@
 import base64
 import binascii
 import secrets
+import threading
+import time
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -24,11 +26,26 @@ from .rebalance import BASE_STOCK, Params, make_plan, reserve_for, simulate, sto
 from .report import monthly_report
 from .trucks import truck_options
 
+def _keep_warm() -> None:
+    """뒤에서 1분마다: 실시간 예측(20분마다 새로)과 타슈 재고(2분마다 새로)를 미리 받아 둔다.
+    서버를 다시 켠 직후 첫 접속자가 예측 계산(작은 서버에서 약 30초)을 기다리지 않게."""
+    while True:
+        try:
+            live.live_forecast()
+            if tashu.available():
+                tashu.current()
+        except Exception as e:
+            print(f"미리 받기 실패 (다음에 다시): {e}", flush=True)
+        time.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     get_store()  # 시작할 때 데이터를 미리 읽어 첫 요청이 느리지 않게
     if live.available():
         live.get_live()
+        if config.KEEP_WARM:
+            threading.Thread(target=_keep_warm, daemon=True, name="keep-warm").start()
     yield
 
 
@@ -466,4 +483,18 @@ def live_trucks(
 
 # 빌드한 화면이 있으면 같은 주소에서 내보낸다 (API 경로보다 뒤에 붙여야 API 가 먼저 잡힌다)
 if (config.FRONTEND_DIST / "index.html").exists():
+    @app.middleware("http")
+    async def asset_cache(request: Request, call_next):
+        """빌드 파일(assets/이름-해시.js)은 내용이 바뀌면 이름도 바뀌므로 브라우저에 1년 저장.
+        index.html 은 매번 새로 확인 (새 버전을 바로 받게)."""
+        response = await call_next(request)
+        path = request.url.path
+        if response.status_code != 200:
+            return response   # 비밀번호 거절(401) 같은 응답은 저장하지 않게
+        if path.startswith("/assets/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        elif not path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     app.mount("/", StaticFiles(directory=config.FRONTEND_DIST, html=True), name="frontend")

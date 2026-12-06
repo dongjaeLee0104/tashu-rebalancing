@@ -1,16 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api } from './api/client'
 import type {
   Forecast, LiveMeta, LiveWindow, Meta, Mode, PlanParams, PlanSource, Rebalance, Report, Station, TruckAdvice, Weather, WindowId,
 } from './api/types'
-import { LiveStationDetail } from './components/LiveStationDetail'
 import { PlanPanel, TRUCK_COLORS } from './components/PlanPanel'
-import { ReportPanel } from './components/ReportPanel'
 import { RiskList } from './components/RiskList'
-import { StationDetail } from './components/StationDetail'
 import { SummaryBar } from './components/SummaryBar'
-import { TruckChart } from './components/TruckChart'
 import { RISK_COLOR, StationMap } from './components/StationMap'
+
+// 그래프가 있는 화면(그래프 라이브러리가 커서)은 첫 화면이 뜬 뒤에 받는다
+const loadCharts = {
+  live: () => import('./components/LiveStationDetail').then((m) => ({ default: m.LiveStationDetail })),
+  report: () => import('./components/ReportPanel').then((m) => ({ default: m.ReportPanel })),
+  station: () => import('./components/StationDetail').then((m) => ({ default: m.StationDetail })),
+  trucks: () => import('./components/TruckChart').then((m) => ({ default: m.TruckChart })),
+}
+const LiveStationDetail = lazy(loadCharts.live)
+const ReportPanel = lazy(loadCharts.report)
+const StationDetail = lazy(loadCharts.station)
+const TruckChart = lazy(loadCharts.trucks)
 
 const LIVE_WINDOWS: LiveWindow[] = ['am', 'day', 'pm']
 const dowOf = (d: string) => (d ? '일월화수목금토'[new Date(d).getDay()] : '')
@@ -61,6 +69,12 @@ export default function App() {
   const stockBasis = live && liveStock === 'live'
   const threshold = stockBasis ? stockThreshold : flowThreshold
   const setThreshold = stockBasis ? setStockThreshold : setFlowThreshold
+
+  // 첫 화면이 뜬 뒤 쉬는 틈에 그래프 화면들도 미리 받아 둔다 (눌렀을 때 바로 보이게)
+  useEffect(() => {
+    const t = setTimeout(() => Object.values(loadCharts).forEach((f) => f().catch(() => {})), 1500)
+    return () => clearTimeout(t)
+  }, [])
 
   // 처음 한 번: 대여소, 성과 검증용 기간, 실시간 예보
   useEffect(() => {
@@ -313,6 +327,7 @@ export default function App() {
         </section>
 
         <aside>
+          <Suspense fallback={<div className="panel">불러오는 중…</div>}>
           <div className="view-tabs" role="tablist">
             <button className={tab === 'risk' ? 'on' : ''} onClick={() => setTab('risk')}>② 모자랄 곳</button>
             <button className={tab === 'plan' ? 'on' : ''} onClick={() => setTab('plan')}>③ 트럭 추천 경로</button>
@@ -346,6 +361,7 @@ export default function App() {
               ? '숫자는 그 시간대에 "빌려가는 수 − 반납되는 수" 예측입니다. 날씨 예보, 공개 이용 기록, 요일·공휴일만 보고 예측합니다. 지도에서 원을 누르면 그 대여소의 며칠치 예측이 나옵니다.'
               : '모델이 배우지 않은 지난 10월을 하루씩 "오늘"처럼 다시 돌려 보고, 실제 기록과 비교합니다. "실제"는 그날 실제로 일어난 값입니다.'}
           </p>
+          </Suspense>
         </aside>
       </main>
     </div>

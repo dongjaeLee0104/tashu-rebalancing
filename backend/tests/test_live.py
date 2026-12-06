@@ -160,3 +160,21 @@ def test_forecast_computed_once(monkeypatch):
             break
         _time.sleep(0.05)
     assert lv._cache["live"][1] == {"n": 2} and len(calls) == 2
+
+
+def test_stock_stale_returned_then_refreshed(monkeypatch):
+    """2분이 지난 재고: 기다리지 않고 이전 재고를 돌려주고, 뒤에서 새로 받는다."""
+    import time as _time
+    from app import tashu as tm
+    calls = []
+    monkeypatch.setattr(tm, "fetch", lambda: calls.append(1) or "new")
+    monkeypatch.setattr(tm, "_cache", (_time.time() - tm.CACHE_SEC - 1, "old"))
+    assert tm.current() == "old"
+    for _ in range(50):
+        if tm._cache[1] == "new":
+            break
+        _time.sleep(0.05)
+    assert tm._cache[1] == "new" and calls == [1]
+    # 너무 오래된 재고(10분 넘음)는 새로 받을 때까지 기다린다
+    monkeypatch.setattr(tm, "_cache", (_time.time() - tm.STALE_OK_SEC - 1, "old"))
+    assert tm.current() == "new"

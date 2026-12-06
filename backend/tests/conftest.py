@@ -1,3 +1,7 @@
+import os
+
+os.environ["KEEP_WARM"] = "0"   # 테스트 중에는 뒤에서 예보·재고를 받지 않는다
+
 
 
 import pytest as _pytest

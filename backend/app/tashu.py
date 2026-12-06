@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -21,6 +22,7 @@ from .config import TASHU_API_KEY
 URL = "https://bikeapp.tashu.or.kr:50041/v1/openapi/station"
 KST = timezone(timedelta(hours=9))
 CACHE_SEC = 120
+STALE_OK_SEC = 10 * 60   # 이보다 덜 오래된 재고는 일단 보여주고 뒤에서 새로 받는다
 
 _cache: tuple[float, "Snapshot"] | None = None
 
@@ -70,11 +72,37 @@ def fetch() -> Snapshot:
     return Snapshot(datetime.now(KST), out)
 
 
-def current() -> Snapshot:
-    """2분 캐시된 현재 재고."""
+_lock = threading.Lock()
+
+
+def refresh() -> None:
+    """새 재고 받기 (한 번에 하나만). 실패하면 이전 재고를 그대로 둔다."""
     global _cache
-    if _cache and time.time() - _cache[0] < CACHE_SEC:
-        return _cache[1]
+    if not _lock.acquire(blocking=False):
+        return
+    try:
+        _cache = (time.time(), fetch())
+    except Exception as e:
+        print(f"타슈 재고 새로 받기 실패: {e}", flush=True)
+    finally:
+        _lock.release()
+
+
+def current() -> Snapshot:
+    """2분마다 새로 받는 현재 재고.
+
+    2분이 지났어도 10분 안이면 이전 재고를 바로 돌려주고 뒤에서 새로 받는다 (받는 데 3~4초 걸려서).
+    처음이거나 10분보다 오래됐으면 받을 때까지 기다린다.
+    """
+    global _cache
+    hit = _cache
+    if hit:
+        age = time.time() - hit[0]
+        if age < CACHE_SEC:
+            return hit[1]
+        if age < STALE_OK_SEC:
+            threading.Thread(target=refresh, daemon=True).start()
+            return hit[1]
     snap = fetch()
     _cache = (time.time(), snap)
     return snap
