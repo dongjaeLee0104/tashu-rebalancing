@@ -191,3 +191,6 @@ details.conditions[open] summary { margin-bottom: 8px; }
 .route-seq div { width: 16px; height: 16px; border: 2px solid; border-radius: 50%; background: #fff;
   font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-sizing: content-box; margin: -1px; }
 .truck li .leg { color: #868e96; margin-left: 4px; }
+
+.truck-basis { margin: 6px 0 0; font-size: 13px; }
+.truck-basis .pill { margin-left: 4px; }

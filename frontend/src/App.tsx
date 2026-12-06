@@ -49,7 +49,8 @@ export default function App() {
   const [plan, setPlan] = useState<Rebalance | null>(null)
   const [planLoading, setPlanLoading] = useState(false)
   const [trucks, setTrucks] = useState<TruckAdvice | null>(null)
-  const [trucksLoading, setTrucksLoading] = useState(false)
+  const [truckManual, setTruckManual] = useState(false)   // false: 경로를 추천 트럭 수로 / true: 사용자가 고른 수로
+  const [trucksLoading, setTrucksLoading] = useState(true)   // 처음엔 추천을 기다린다
   const [report, setReport] = useState<Report | null>(null)
   const [reportLoading, setReportLoading] = useState(false)
 
@@ -118,14 +119,35 @@ export default function App() {
     req.then(() => setError(null)).catch((e) => setError(friendly('예측', e))).finally(() => setLoading(false))
   }, [live, date, liveWin, replayWin, threshold, liveStock])
 
+  // 날짜·시간대·모드를 바꾸면 다시 추천 트럭 수를 따른다
+  useEffect(() => setTruckManual(false), [live, date, liveWin, replayWin])
+
+  // 추천 트럭 수가 나오면 경로도 그 수로 (사용자가 직접 고르기 전까지)
+  useEffect(() => {
+    if (!truckManual && trucks && trucks.recommended !== planParams.trucks)
+      setPlanParams((p) => ({ ...p, trucks: trucks.recommended }))
+  }, [trucks, truckManual, planParams.trucks])
+
+  // 추천 수를 고르면 다시 '추천 따르기'로
+  const pickTrucks = (n: number) => {
+    setTruckManual(!trucks || n !== trucks.recommended)
+    setPlanParams((p) => ({ ...p, trucks: n }))
+  }
+
   // 재배치 탭
   useEffect(() => {
     if (!date || tab !== 'plan') return
     if (live && planSource !== 'ai_safe' && planSource !== 'ai') return
+    // 추천 트럭 수를 기다렸다가 그 수로 한 번만 계산 (추천 실패면 지금 수로)
+    if (!truckManual && (trucksLoading || (trucks && trucks.recommended !== planParams.trucks))) return
     setPlanLoading(true)
+    let stale = false   // 늦게 온 예전 요청의 답은 버린다 (트럭 수를 빨리 바꿀 때)
     const req = live ? api.liveRebalance(date, liveWin, planSource, { ...planParams, stock: liveStock }) : api.rebalance(date, replayWin, planSource, planParams)
-    req.then(setPlan).catch((e) => setError(friendly('추천 경로', e))).finally(() => setPlanLoading(false))
-  }, [live, date, liveWin, replayWin, planSource, planParams, liveStock, tab])
+    req.then((p) => { if (!stale) setPlan(p) })
+      .catch((e) => { if (!stale) setError(friendly('추천 경로', e)) })
+      .finally(() => { if (!stale) setPlanLoading(false) })
+    return () => { stale = true }
+  }, [live, date, liveWin, replayWin, planSource, planParams, liveStock, tab, truckManual, trucksLoading, trucks])
 
   // 효과 리포트 탭 (성과 검증 모드만)
   useEffect(() => {
@@ -298,11 +320,13 @@ export default function App() {
           </div>
           {tab === 'plan' && (
             <TruckChart advice={trucks} loading={trucksLoading} current={planParams.trucks}
-              onPick={(t) => setPlanParams((p) => ({ ...p, trucks: t }))} />
+              onPick={pickTrucks} />
           )}
           {tab === 'plan' && (
             <PlanPanel live={live} liveStock={liveMeta?.stock_mode === 'live'} plan={plan} loading={planLoading} params={planParams} source={planSource}
-              onParams={setPlanParams} onSource={setPlanSource} onSelect={setSelected} />
+              recommended={trucks?.recommended ?? null} truckManual={truckManual} onAutoTrucks={() => setTruckManual(false)}
+              onParams={(p) => { if (p.trucks !== planParams.trucks) setTruckManual(!trucks || p.trucks !== trucks.recommended); setPlanParams(p) }}
+              onSource={setPlanSource} onSelect={setSelected} />
           )}
           {tab === 'report' && !live && <ReportPanel report={report} loading={reportLoading} windowLabel={curWin?.label ?? ''} />}
           {tab !== 'report' && selected && live && (

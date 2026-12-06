@@ -29,6 +29,9 @@ interface Props {
   onParams: (p: PlanParams) => void
   onSource: (s: PlanSource) => void
   onSelect: (id: string) => void
+  recommended?: number | null   // 추천 트럭 수
+  truckManual?: boolean         // 사용자가 트럭 수를 직접 골랐나
+  onAutoTrucks?: () => void     // 다시 추천 수로
 }
 
 function NumField({ label, value, min, max, onChange, unit }: {
@@ -59,7 +62,8 @@ function downloadCsv(plan: Rebalance) {
 
 const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}시간 ${Math.round(m % 60)}분` : `${Math.round(m)}분`)
 
-export function PlanPanel({ live = false, liveStock = false, plan, loading, params, source, onParams, onSource, onSelect }: Props) {
+export function PlanPanel({ live = false, liveStock = false, plan, loading, params, source, onParams, onSource, onSelect,
+  recommended = null, truckManual = false, onAutoTrucks }: Props) {
   const set = (k: 'base_stock' | 'trucks' | 'capacity' | 'rounds') => (v: number) => onParams({ ...params, [k]: v })
   const setStock = (stock: StockMode) => onParams({ ...params, stock })
   const canLive = live && liveStock
@@ -101,6 +105,13 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
               <h3>트럭별 추천 경로</h3>
               {plan.tasks.length > 0 && <button className="pill" onClick={() => downloadCsv(plan)}>엑셀(CSV)로 내보내기</button>}
             </div>
+            <p className="truck-basis">
+              {!truckManual && recommended != null && <>추천 트럭 수 <b>{plan.params.trucks}대</b>로 계획했어요.</>}
+              {(truckManual || recommended == null) && <>직접 고른 <b>{plan.params.trucks}대</b>로 계획했어요.</>}
+              {truckManual && recommended != null && recommended !== plan.params.trucks && (
+                <> (추천 {recommended}대) <button className="pill" onClick={onAutoTrucks}>추천대로 보기</button></>
+              )}
+            </p>
             <p className="hint" style={{ marginTop: 4 }}>
               ①②③ 순서로 싣는 곳 → ● 내리는 곳. 지도의 실선은 싣고 가는 길, 연한 점선은 빈 차로 다음 곳에 가는 길입니다.
               이름을 누르면 지도에서 보여줍니다.
