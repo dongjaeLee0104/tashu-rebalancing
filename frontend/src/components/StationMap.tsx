@@ -1,7 +1,7 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useEffect } from 'react'
-import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap } from 'react-leaflet'
+import { CircleMarker, MapContainer, Marker, Polyline, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet'
 import type { ForecastItem, Risk, Station, Task } from '../api/types'
 import { TRUCK_COLORS } from './PlanPanel'
 
@@ -24,6 +24,7 @@ interface Props {
   selected: string | null
   onSelect: (id: string) => void
   tasks?: Task[]
+  onClear?: () => void   // 지도 빈 곳을 누르면 고른 대여소 표시를 지운다
 }
 
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
@@ -97,6 +98,11 @@ function riskOf(net: number, threshold: number): Risk {
   return net >= threshold ? 'shortage' : net <= -threshold ? 'surplus' : 'normal'
 }
 
+function MapClick({ onClick }: { onClick: () => void }) {
+  useMapEvents({ click: onClick })
+  return null
+}
+
 function FlyTo({ station }: { station?: Station }) {
   const map = useMap()
   useEffect(() => {
@@ -105,7 +111,7 @@ function FlyTo({ station }: { station?: Station }) {
   return null
 }
 
-export function StationMap({ stations, items, showActual, threshold, selected, onSelect, tasks }: Props) {
+export function StationMap({ stations, items, showActual, threshold, selected, onSelect, tasks, onClear }: Props) {
   const planMode = !!tasks
   const selectedStation = stations.find((s) => s.id === selected)
   // 보통 → 위험 순서로 그려서 위험 대여소가 위에 보이게
@@ -126,6 +132,7 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <FlyTo station={selectedStation} />
+      {onClear && <MapClick onClick={onClear} />}
       {rows.map(({ s, it, net, risk }) => (
         <CircleMarker
           key={s.id}
@@ -138,6 +145,7 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
             fillOpacity: planMode ? 0.25 : risk === 'normal' ? 0.4 : 0.75,
             opacity: planMode ? 0.4 : 1,
           }}
+          bubblingMouseEvents={false}   // 원을 누른 것이 지도 빈 곳 누르기로 번지지 않게
           eventHandlers={{ click: () => onSelect(s.id) }}
         >
           <Tooltip>

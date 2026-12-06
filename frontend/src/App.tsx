@@ -76,6 +76,19 @@ export default function App() {
     return () => clearTimeout(t)
   }, [])
 
+  // 고른 대여소 표시는 화면의 빈 곳을 누르면 지운다 (지도 빈 곳은 StationMap 이 처리)
+  // 버튼·입력칸·목록·대여소 카드·지도 안을 누른 것은 그대로 둔다
+  useEffect(() => {
+    if (!selected) return
+    const onDocClick = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null
+      if (!el || el.closest('.leaflet-container, .detail, button, a, input, select, label, li')) return
+      setSelected(null)
+    }
+    document.addEventListener('click', onDocClick)
+    return () => document.removeEventListener('click', onDocClick)
+  }, [selected])
+
   // 처음 한 번: 대여소, 성과 검증용 기간, 실시간 예보
   useEffect(() => {
     Promise.all([api.meta(), api.stations()])
@@ -303,7 +316,8 @@ export default function App() {
       <main>
         <section className="map-wrap">
           <StationMap stations={stations} items={itemMap} showActual={showActual} threshold={threshold}
-            selected={selected} onSelect={setSelected} tasks={tab === 'plan' ? plan?.tasks ?? [] : undefined} />
+            selected={selected} onSelect={setSelected} tasks={tab === 'plan' ? plan?.tasks ?? [] : undefined}
+            onClear={() => setSelected(null)} />
           {tab === 'plan' && plan ? (
             <div className="legend">
               <span><i className="ring" />③ 싣는 곳</span>
