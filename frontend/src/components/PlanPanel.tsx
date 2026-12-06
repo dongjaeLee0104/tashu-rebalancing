@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import type { PlanParams, PlanSource, Rebalance, StockMode } from '../api/types'
 
 export const TRUCK_COLORS = ['#7048e8', '#0ca678', '#f08c00', '#e64980', '#1098ad', '#5c940d', '#d6336c', '#495057', '#3b5bdb', '#c2255c']
@@ -61,6 +62,21 @@ function downloadCsv(plan: Rebalance) {
   URL.revokeObjectURL(a.href)
 }
 
+/** 그 줄이 화면에 다 보이지 않을 때만 가운데로 스크롤 (이미 보이면 그대로) */
+export function revealRow(el: Element | null | undefined) {
+  if (!el) return
+  const r = el.getBoundingClientRect()
+  let top = 0, bottom = window.innerHeight
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p.scrollHeight > p.clientHeight && getComputedStyle(p).overflowY !== 'visible') {
+      const b = p.getBoundingClientRect()
+      top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom)
+      break
+    }
+  }
+  if (r.top < top || r.bottom > bottom) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
 const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}시간 ${Math.round(m % 60)}분` : `${Math.round(m)}분`)
 
 export function PlanPanel({ live = false, liveStock = false, plan, loading, params, source, onParams, onSource, onSelect,
@@ -77,6 +93,11 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
   const savedPct = none ? ((none - after) / none) * 100 : 0
   const totalKm = plan?.route_km.reduce((a, b) => a + b, 0) ?? 0
   const road = plan?.routing === 'road'
+  const listRef = useRef<HTMLDivElement>(null)
+  // 지도에서 고르면 목록의 그 작업이 보이게 (이미 다 보이면 움직이지 않음)
+  useEffect(() => {
+    if (selected) revealRow(listRef.current?.querySelector('li.on'))
+  }, [selected])
 
   return (
     <div className="plan">
@@ -120,6 +141,7 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
               {road ? ' 경로는 OpenStreetMap 도로 기준 예상이며 실시간 교통은 반영하지 않습니다.' : ' 길찾기를 쓸 수 없어 직선으로 표시했습니다.'}
             </p>
             {plan.tasks.length === 0 && <p className="hint">옮길 곳이 없습니다.</p>}
+            <div ref={listRef}>
             {[...byTruck.entries()].map(([truck, tasks]) => (
               <div key={truck} className="truck">
                 <div className="truck-head" style={{ color: TRUCK_COLORS[(truck - 1) % TRUCK_COLORS.length] }}>
@@ -128,7 +150,7 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
                 </div>
                 <ol>
                   {tasks.map((t) => (
-                    <li key={`${t.seq}`}>
+                    <li key={`${t.seq}`} className={selected && (t.src.id === selected || t.dst.id === selected) ? 'on' : undefined}>
                       <button className={`link${selected === t.src.id ? ' on' : ''}`} onClick={() => onSelect(t.src.id)}>{t.src.name}</button>
                       <span className="arrow"> → </span>
                       <button className={`link${selected === t.dst.id ? ' on' : ''}`} onClick={() => onSelect(t.dst.id)}>{t.dst.name}</button>
@@ -139,6 +161,7 @@ export function PlanPanel({ live = false, liveStock = false, plan, loading, para
                 </ol>
               </div>
             ))}
+            </div>
           </div>
         </>
       )}

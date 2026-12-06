@@ -210,3 +210,4 @@ details.conditions[open] summary { margin-bottom: 8px; }
 .leaflet-tooltip.sel-label { font-size: 12px; border: 1.5px solid #e03131; padding: 4px 8px; line-height: 1.45; }
 .leaflet-tooltip.sel-label b { font-size: 13px; }
 .link.on { font-weight: 700; color: #e03131; }
+.truck li.on { background: #fff5f5; border-radius: 4px; }

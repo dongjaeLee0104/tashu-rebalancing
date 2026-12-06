@@ -56,11 +56,20 @@ const arrowIcon = (color: string, deg: number) =>
 
 /** 번호 표시: 싣는 곳 = 흰 동그라미, 내리는 곳 = 트럭 색 네모. 같은 번호끼리 한 작업(짝). 3개 넘으면 "2·3·5+2" */
 const stopLabel = (seqs: number[]) => seqs.slice(0, 3).join('·') + (seqs.length > 3 ? `+${seqs.length - 3}` : '')
-const stopIcon = (kind: 'pick' | 'drop', color: string, seqs: number[]) =>
-  L.divIcon({ className: 'route-stop', iconSize: [0, 0],
-    html: kind === 'pick'
-      ? `<div class="pick" style="border-color:${color};color:${color}">${stopLabel(seqs)}</div>`
-      : `<div class="drop" style="background:${color}">${stopLabel(seqs)}</div>` })
+const iconCache = new Map<string, L.DivIcon>()   // 같은 모양이면 같은 아이콘 → 다시 그릴 때 표시가 바뀌지 않아 클릭이 끊기지 않음
+const stopIcon = (kind: 'pick' | 'drop', color: string, seqs: number[]) => {
+  const label = stopLabel(seqs)
+  const key = `${kind}|${color}|${label}`
+  let icon = iconCache.get(key)
+  if (!icon) {
+    icon = L.divIcon({ className: 'route-stop', iconSize: [0, 0],
+      html: kind === 'pick'
+        ? `<div class="pick" style="border-color:${color};color:${color}">${label}</div>`
+        : `<div class="drop" style="background:${color}">${label}</div>` })
+    iconCache.set(key, icon)
+  }
+  return icon
+}
 
 /** 트럭·대여소·역할(싣기/내리기)별로 작업을 묶는다 (한 곳에서 여러 번이면 번호를 합쳐 하나만 그리게) */
 function groupStops(tasks: Task[]) {
@@ -192,7 +201,7 @@ export function StationMap({ stations, items, showActual, threshold, selected, o
         const verb = kind === 'pick' ? '싣기' : '내리기'
         return (
           <Marker key={k} position={[st.lat, st.lon]} icon={stopIcon(kind, color, jobs.map((t) => t.seq))}
-            zIndexOffset={kind === 'pick' ? 200 : 100}>
+            zIndexOffset={kind === 'pick' ? 200 : 100} eventHandlers={{ click: () => onSelect(st.id) }}>
             <Tooltip>
               <b>{st.name}</b> · 트럭 {truck}호 {kind === 'pick' ? '싣는 곳' : '내리는 곳'}
               {jobs.map((t) => (

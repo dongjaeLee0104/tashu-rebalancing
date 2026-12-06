@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react'
 import type { ForecastItem, Station } from '../api/types'
+import { revealRow } from './PlanPanel'
 import { RISK_COLOR } from './StationMap'
 
 interface Props {
@@ -21,8 +23,13 @@ function Section({ title, help, color, rows, value, stations, selected, onSelect
   onSelect: (id: string) => void
   stockTitle?: string
 }) {
+  const ref = useRef<HTMLDivElement>(null)
+  // 지도에서 고르면 목록의 그 대여소가 보이게 (이미 보이면 움직이지 않음)
+  useEffect(() => {
+    if (selected) revealRow(ref.current?.querySelector('li.active'))
+  }, [selected])
   return (
-    <div className="risk-section">
+    <div className="risk-section" ref={ref}>
       <h3 style={{ color }}>
         {title} <span className="count">{rows.length}곳</span>
       </h3>
