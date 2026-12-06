@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from . import config, kma, live, routing, schemas, tashu
 from .config import CORS_ORIGINS, DEFAULT_DATE, RISK_THRESHOLD
 from .data import WINDOWS, get_store, window_forecast
-from .projection import project_stock
+from .projection import HOURS, project_stock, remaining_frac
 from .rebalance import BASE_STOCK, Params, make_plan, reserve_for, simulate, stock_for, window_net
 from .report import monthly_report
 from .trucks import truck_options
@@ -341,8 +341,12 @@ def live_stock(mode: str | None, d: pd.Timestamp, window: str, p: Params, statio
     cap = snap.capacity.reindex(stations)
     bikes, ahead = project_stock(now_bikes, snap.ts, d, window, live.live_forecast()["pred"])
     room = (cap - bikes).clip(lower=0)                                  # 거치대 크기를 모르면 NaN = 제한 없음
-    basis = (f"타슈 {snap.ts:%H:%M} 재고 + 시작까지 {ahead:g}시간 예측 흐름" if ahead > 0
-             else f"타슈 {snap.ts:%H:%M} 재고 (이미 시작한 시간대)")
+    if ahead > 0:
+        basis = f"타슈 {snap.ts:%H:%M} 재고 + 시작까지 {ahead:g}시간 예측 흐름"
+    else:
+        h0, h1 = HOURS[window]
+        left = (h1 - h0) * remaining_frac(live.now(), d, window)
+        basis = f"타슈 {snap.ts:%H:%M} 재고 (이미 시작한 시간대: 남은 약 {left:.1f}시간 예측과 비교)"
     return bikes.to_dict(), room, basis
 
 
@@ -355,7 +359,7 @@ def live_meta() -> schemas.LiveMeta:
     return schemas.LiveMeta(
         model=lm["model"], data_until=lm["data_until"],
         weather_source=r["weather"]["source"], weather_base_time=r["weather"]["base_time"],
-        slots=[schemas.LiveSlot(**x) for x in r["slots"]],
+        slots=[schemas.LiveSlot(**x) for x in live.open_slots()],   # 이미 끝난 시간대는 빼고
         weather=[schemas.ForecastWindow(**w) for w in r["weather"]["windows"]],
         risk_threshold=RISK_THRESHOLD, **stock_meta(),
     )
@@ -412,6 +416,8 @@ def live_station(station_id: str) -> schemas.LiveStation:
     if row.empty:
         raise HTTPException(404, f"대여소를 찾을 수 없습니다: {station_id}")
     p = live.live_forecast()["pred"]
+    t_now = live.now()
+    p = p[[remaining_frac(t_now, d_, w_) > 0 for d_, w_ in zip(p.date, p.window)]]   # 끝난 시간대는 빼고
     sel = p[p.st == station_id].sort_values(["date", "window"], key=lambda c: c.map({"am": 0, "day": 1, "pm": 2}) if c.name == "window" else c)
     snap = None
     if tashu.available():

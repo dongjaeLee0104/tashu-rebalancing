@@ -11,6 +11,7 @@ tests/test_live.py 에서 10월 예측으로 확인).
 from __future__ import annotations
 
 import json
+from datetime import datetime
 import threading
 import time
 import warnings
@@ -24,6 +25,7 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
+from .projection import remaining_frac
 from . import kma
 from .config import ARTIFACTS_DIR
 
@@ -231,7 +233,33 @@ def live_forecast() -> dict:
     return hit[1]
 
 
+def now() -> datetime:
+    """지금 한국 시간 (테스트에서 바꿔 끼울 수 있게 함수로)."""
+    return datetime.now(kma.KST)
+
+
+def open_slots() -> list[dict]:
+    """고를 수 있는 시간대: 이미 끝난 시간대는 뺀다.
+    (기상청 예보는 3시간마다 발표라 '14시 발표'에는 15시가 들어 있어, 17시에도 낮 10~16시가 남아 있을 수 있다)"""
+    t = now()
+    return [x for x in live_forecast()["slots"] if remaining_frac(t, pd.Timestamp(x["date"]), x["window"]) > 0]
+
+
+PRED_COLS = ["pred_rentals", "pred_returns", "pred_net", "pred_net_q70"]
+
+
 def slot(date: pd.Timestamp, window: str) -> pd.DataFrame | None:
+    """그 시간대의 대여소별 예측. 이미 시작한 시간대는 남은 시간 비율만큼만 (끝났으면 None).
+    sel.attrs['remaining'] = 남은 비율 (1이면 아직 시작 전)."""
     p = live_forecast()["pred"]
     sel = p[(p.date == date) & (p.window == window)]
-    return None if sel.empty else sel.set_index("st")
+    frac = remaining_frac(now(), date, window)
+    if sel.empty or frac <= 0:
+        return None
+    sel = sel.set_index("st")
+    if frac < 1:
+        sel = sel.copy()
+        cols = [c for c in PRED_COLS if c in sel.columns]
+        sel[cols] = sel[cols] * frac
+    sel.attrs["remaining"] = frac
+    return sel

@@ -18,6 +18,7 @@ def fake_weather(monkeypatch):
             for d in DATES for w in ("am", "day", "pm")]
     monkeypatch.setattr(live, "weather_forecast", lambda: {"source": "테스트", "base_time": "2026-12-03 23:00", "windows": rows})
     monkeypatch.setattr(tashu, "available", lambda: False)   # 기본은 타슈 API 없이 (네트워크 안 씀)
+    monkeypatch.setattr(live, "now", lambda: pd.Timestamp("2026-12-03 23:00", tz="Asia/Seoul").to_pydatetime())   # 예보 발표 직후
     live._cache.clear()
     yield
     live._cache.clear()
@@ -178,3 +179,23 @@ def test_stock_stale_returned_then_refreshed(monkeypatch):
     # 너무 오래된 재고(10분 넘음)는 새로 받을 때까지 기다린다
     monkeypatch.setattr(tm, "_cache", (_time.time() - tm.STALE_OK_SEC - 1, "old"))
     assert tm.current() == "new"
+
+
+def test_remaining_frac():
+    from app.projection import remaining_frac
+    d = pd.Timestamp("2026-12-04")
+    assert remaining_frac(pd.Timestamp("2026-12-04 05:00"), d, "am") == 1.0     # 시작 전
+    assert remaining_frac(pd.Timestamp("2026-12-04 08:00"), d, "am") == 0.5     # 출근 6~10시 중 8시: 절반 남음
+    assert remaining_frac(pd.Timestamp("2026-12-04 10:00"), d, "am") == 0.0     # 끝남
+
+
+def test_ended_slots_hidden_and_started_slot_scaled(client, monkeypatch):
+    full = live.slot(pd.Timestamp(DATES[0]), "day")
+    monkeypatch.setattr(live, "now", lambda: pd.Timestamp(f"{DATES[0]} 13:00", tz="Asia/Seoul").to_pydatetime())
+    m = client.get("/api/live/meta").json()
+    slots = {(s["date"], s["window"]) for s in m["slots"]}
+    assert (DATES[0], "am") not in slots and (DATES[0], "day") in slots      # 출근은 끝났고 낮은 진행 중
+    assert client.get("/api/live/forecast", params={"date": DATES[0], "window": "am"}).status_code == 404
+    half = live.slot(pd.Timestamp(DATES[0]), "day")                          # 낮 10~16시 중 13시: 절반 남음
+    assert half.attrs["remaining"] == 0.5
+    assert abs(half.pred_rentals.sum() - full.pred_rentals.sum() / 2) < 1e-6

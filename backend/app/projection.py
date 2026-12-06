@@ -42,3 +42,18 @@ def project_stock(bikes: pd.Series, now: datetime | pd.Timestamp, date: pd.Times
         flow = flow.add(g.set_index("st").pred_net.reindex(bikes.index).fillna(0) * frac, fill_value=0)
     out = (bikes - flow).clip(lower=0)
     return out.round().astype(int), round(ahead, 1)
+
+
+def remaining_frac(now: datetime | pd.Timestamp, date: pd.Timestamp, window: str) -> float:
+    """시간대 중 아직 남은 비율: 시작 전 1, 진행 중이면 (끝 − 지금) / 길이, 끝났으면 0.
+    이미 시작한 시간대는 지금 재고와 '남은 시간의' 예측만 비교해야 한다 (지난 시간의 대여는 이미 재고에 반영됨)."""
+    now = pd.Timestamp(now)
+    if now.tzinfo is not None:
+        now = now.tz_convert("Asia/Seoul").tz_localize(None)
+    s = window_start(date, window)
+    e = s + pd.Timedelta(hours=HOURS[window][1] - HOURS[window][0])
+    if now <= s:
+        return 1.0
+    if now >= e:
+        return 0.0
+    return (e - now) / (e - s)
