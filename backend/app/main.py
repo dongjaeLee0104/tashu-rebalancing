@@ -252,17 +252,21 @@ def plan_response(d: pd.Timestamp, window: str, source: str, p: Params, plan, ef
 
     tasks, route_km, route_min, road = [], [], [], bool(plan.routes)
     for t, route in enumerate(plan.routes):
-        # 정류장: 싣는 곳1 → 내리는 곳1 → 싣는 곳2 → 내리는 곳2 … (구간 0, 2, 4…는 싣고 가기, 1, 3…은 빈 차 이동)
-        stops = [xy for m in route for xy in ((st.at[m.src, "lat"], st.at[m.src, "lon"]), (st.at[m.dst, "lat"], st.at[m.dst, "lon"]))]
+        # 정류장: 트럭이 들르는 곳 순서 (묶음이면 싣는 곳 여러 개 → 내리는 곳, 또는 싣는 곳 → 내리는 곳 여러 개)
+        stop_ids, index = plan.route_stops[t], plan.route_index[t]
+        stops = [(st.at[i, "lat"], st.at[i, "lon"]) for i in stop_ids]
         legs = routing.truck_legs(stops)
         road = road and legs is not None
         for k, m in enumerate(route):
             task = schemas.Task(truck=t + 1, seq=k + 1, src=ref(m.src), dst=ref(m.dst), bikes=m.bikes, km=round(m.km, 2))
+            a, b = index[k]
             if legs:
-                go = legs[2 * k]
-                task.path, task.road_km, task.road_min = go["path"], round(go["km"], 2), round(go["min"], 1)
-                if k:
-                    back = legs[2 * k - 1]
+                go = legs[a:b]   # 이 작업의 자전거가 실려 가는 구간들 (묶음이면 다른 곳을 거쳐 감)
+                task.path = [p for g_i, g in enumerate(go) for p in (g["path"] if g_i == 0 else g["path"][1:])]
+                task.road_km, task.road_min = round(sum(g["km"] for g in go), 2), round(sum(g["min"] for g in go), 1)
+                # 빈 차 이동: 묶음의 첫 정류장에 들어갈 때만 (앞 묶음의 마지막 곳 → 여기)
+                if a and (k == 0 or index[k - 1][1] == a - 1) and a not in [x for x, _ in index[:k]]:
+                    back = legs[a - 1]
                     task.approach, task.approach_km = back["path"], round(back["km"], 2)
             tasks.append(task)
         if legs:

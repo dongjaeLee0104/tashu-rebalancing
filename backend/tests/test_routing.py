@@ -17,10 +17,14 @@ def test_road_paths(monkeypatch):
     assert r["routing"] == "road" and r["tasks"]
     for t in r["tasks"]:
         assert t["path"][0] == [t["src"]["lat"], t["src"]["lon"]] and t["path"][-1] == [t["dst"]["lat"], t["dst"]["lon"]]
-        assert t["road_km"] == 2.0 and t["road_min"] == 5.0
-        assert (t["approach"] is None) == (t["seq"] == 1)          # 첫 작업만 빈 차 이동이 없다
+        legs = t["road_km"] / 2.0                                   # 묶음이면 다른 곳을 거쳐 가서 구간이 여러 개
+        assert legs >= 1 and legs == int(legs) and t["road_min"] == 5.0 * legs
+        if t["seq"] == 1:
+            assert t["approach"] is None                            # 첫 작업은 빈 차 이동이 없다
+    # 묶음이 있으면 정류장이 줄어든다: 구간 수 ≤ 2 × 작업 수 − 1, 그리고 구간마다 2km
     n = {k: sum(t["truck"] == k for t in r["tasks"]) for k in (1, 2)}
-    assert r["route_km"] == [round(2.0 * (2 * n[k] - 1), 1) for k in (1, 2) if n[k]]   # 구간 수 = 정류장 − 1
+    for k, km in zip((1, 2), r["route_km"]):
+        assert km % 2.0 == 0 and 2.0 * n[k] <= km <= 2.0 * (2 * n[k] - 1)
 
 
 def test_straight_fallback(monkeypatch):

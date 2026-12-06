@@ -68,6 +68,10 @@ class Plan:
     total_need: int
     routes: list[list[Move]] = field(default_factory=list)
     route_km: list[float] = field(default_factory=list)
+    # 트럭별 들르는 곳 순서와, 작업마다 (싣는 곳, 내리는 곳)이 그 순서의 몇 번째인지
+    # 한 번에 싣고 가는 묶음(trip)은 여러 곳에서 싣고 한 곳에 내리거나, 한 곳에서 싣고 여러 곳에 내린다
+    route_stops: list[list[str]] = field(default_factory=list)
+    route_index: list[list[tuple[int, int]]] = field(default_factory=list)
 
 
 def haversine_km(lat1, lon1, lat2, lon2):
@@ -216,8 +220,48 @@ def make_plan(net: pd.Series | tuple[pd.Series, pd.Series], params: Params, stoc
     return plan
 
 
+def _trips(tasks: list[Move], capacity: int) -> list[list[Move]]:
+    """같은 곳에 내리는 작업(여러 곳에서 싣고 한 번에 내리기)이나 같은 곳에서 싣는 작업(한 번 싣고 여러 곳에 내리기)을
+    짐칸에 들어가는 만큼 한 묶음으로. 삼각형 부등식 때문에 묶어서 더 멀어지지 않는다 (A→C→B→C 대신 A→B→C)."""
+    trips: list[dict] = []
+    for t in sorted(tasks, key=lambda m: -m.bikes):
+        for tr in trips:
+            if tr["load"] + t.bikes > capacity:
+                continue
+            if tr["kind"] in (None, "drop") and tr["dst"] == t.dst:      # 여러 곳에서 싣고 한 곳에 내리기
+                tr["kind"] = "drop"
+            elif tr["kind"] in (None, "pick") and tr["src"] == t.src:    # 한 곳에서 싣고 여러 곳에 내리기
+                tr["kind"] = "pick"
+            else:
+                continue
+            tr["tasks"].append(t)
+            tr["load"] += t.bikes
+            break
+        else:
+            trips.append({"kind": None, "src": t.src, "dst": t.dst, "load": t.bikes, "tasks": [t]})
+    return [tr["tasks"] for tr in trips]
+
+
+def _trip_order(trip: list[Move], st: pd.DataFrame) -> tuple[list[Move], list[str]]:
+    """묶음 안의 작업 순서와 들르는 곳 순서."""
+    if len(trip) == 1:
+        return trip, [trip[0].src, trip[0].dst]
+    if trip[0].dst == trip[-1].dst and len({m.dst for m in trip}) == 1:
+        # 여러 곳에서 싣기: 내리는 곳에서 먼 곳부터 싣고, 마지막에 내리는 곳과 가장 가까운 곳
+        order = sorted(trip, key=lambda m: -_d(st, m.src, m.dst))
+        return order, [m.src for m in order] + [order[0].dst]
+    # 한 곳에서 싣고 여러 곳에 내리기: 가장 가까운 곳부터 차례로
+    left, order, cur = list(trip), [], trip[0].src
+    while left:
+        i = int(np.argmin([_d(st, cur, m.dst) for m in left]))
+        order.append(left.pop(i))
+        cur = order[-1].dst
+    return order, [order[0].src] + [m.dst for m in order]
+
+
 def _route(plan: Plan, params: Params, st: pd.DataFrame) -> None:
-    """트럭별 작업 순서. 적재량보다 큰 작업은 나눈 뒤, 가장 짧은 트럭이 가장 가까운 작업을 가져간다."""
+    """트럭별 작업 순서. 적재량보다 큰 작업은 나누고, 묶을 수 있는 작업은 한 번에 싣고 가는 묶음으로 만든 뒤,
+    가장 짧은 트럭이 가장 가까운 묶음을 가져간다 (같은 묶음은 반드시 같은 트럭)."""
     tasks: list[Move] = []
     for m in plan.moves:
         left = m.bikes
@@ -227,24 +271,39 @@ def _route(plan: Plan, params: Params, st: pd.DataFrame) -> None:
             left -= b
     if not tasks:
         return
-    pos: list[tuple[float, float] | None] = [None] * params.trucks
+    trips = [_trip_order(tr, st) for tr in _trips(tasks, params.capacity)]
+    trip_km = [sum(_d(st, a, b) for a, b in zip(stops, stops[1:])) for _, stops in trips]
+
+    pos: list[str | None] = [None] * params.trucks
     routes: list[list[Move]] = [[] for _ in range(params.trucks)]
+    stops_of: list[list[str]] = [[] for _ in range(params.trucks)]
+    index_of: list[list[tuple[int, int]]] = [[] for _ in range(params.trucks)]
     km = [0.0] * params.trucks
-    while tasks:
+    left = list(range(len(trips)))
+    while left:
         t = int(np.argmin(km))
         if pos[t] is None:
-            idx = 0 if t == 0 else int(np.argmax([_d(st, routes[0][0].src, task.src) for task in tasks]))
+            # 첫 트럭은 첫 묶음, 다음 트럭들은 1호 출발점에서 가장 먼 묶음에서 시작 (서로 겹치지 않게)
+            k = 0 if t == 0 else int(np.argmax([_d(st, stops_of[0][0], trips[i][1][0]) for i in left]))
             approach = 0.0
         else:
-            ds = [haversine_km(pos[t][0], pos[t][1], st.at[task.src, "lat"], st.at[task.src, "lon"]) for task in tasks]
-            idx = int(np.argmin(ds))
-            approach = float(ds[idx])
-        task = tasks.pop(idx)
-        routes[t].append(task)
-        km[t] += approach + task.km
-        pos[t] = (st.at[task.dst, "lat"], st.at[task.dst, "lon"])
-    plan.routes = routes
-    plan.route_km = km
+            ds = [_d(st, pos[t], trips[i][1][0]) for i in left]
+            k = int(np.argmin(ds))
+            approach = float(ds[k])
+        i = left.pop(k)
+        order, stops = trips[i]
+        base = len(stops_of[t])
+        stops_of[t].extend(stops)
+        for m in order:
+            # 이 작업의 싣는 곳·내리는 곳이 묶음 안 몇 번째 정류장인지
+            si = stops.index(m.src) if stops.count(m.src) == 1 else 0
+            di = len(stops) - 1 - stops[::-1].index(m.dst)
+            routes[t].append(m)
+            index_of[t].append((base + si, base + di))
+        km[t] += approach + trip_km[i]
+        pos[t] = stops[-1]
+    plan.routes, plan.route_km = routes, km
+    plan.route_stops, plan.route_index = stops_of, index_of
 
 
 def _d(st: pd.DataFrame, a: str, b: str) -> float:
