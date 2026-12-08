@@ -68,12 +68,12 @@ def test_live_stock(client, monkeypatch):
     assert m["stock_mode"] == "live" and m["stock_time"] == "2026-12-04 05:30" and m["stock_total"] == int(snap.df.bikes.sum())
     f = client.get("/api/live/forecast", params={"date": DATES[0], "window": "am"}).json()
     assert {i["id"]: i["stock"] for i in f["items"]} == snap.stock
-    assert f["risk_basis"] == "stock" and f["threshold"] == 2.0
-    for i in f["items"]:                                      # 모자랄 곳 = 빌려감 − 재고 − 0.7×반납 ≥ 2
+    assert f["risk_basis"] == "stock" and f["threshold"] == 1.0
+    for i in f["items"]:                                      # 모자랄 곳 = 빌려감 − 재고 − 0.7×반납 ≥ 1
         v = i["pred_rentals"] - i["stock"] - 0.7 * i["pred_returns"]
         assert abs(i["shortfall"] - v) < 0.02
-        if abs(v - 2) > 0.02:                                 # 응답은 소수 둘째 자리로 반올림되므로 경계값은 건너뜀
-            assert (i["risk"] == "shortage") == (v >= 2)
+        if abs(v - 1) > 0.02:                                 # 응답은 소수 둘째 자리로 반올림되므로 경계값은 건너뜀
+            assert (i["risk"] == "shortage") == (v >= 1)
     r = client.get("/api/live/rebalance", params={"date": DATES[0], "window": "am", "trucks": 4}).json()
     assert r["params"]["stock"] == "live" and r["moved"] > 0
     got = pd.DataFrame([{"dst": t["dst"]["id"], "bikes": t["bikes"]} for t in r["tasks"]]).groupby("dst").bikes.sum()

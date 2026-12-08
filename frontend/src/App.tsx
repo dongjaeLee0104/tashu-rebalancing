@@ -44,7 +44,7 @@ export default function App() {
   const [liveWin, setLiveWin] = useState<LiveWindow>('am')
   // 모자람 기준: 빠져나갈 대수로 볼 때(flow)와 실제 재고까지 볼 때(stock)는 숫자의 뜻이 달라 따로 둔다
   const [flowThreshold, setFlowThreshold] = useState(4)
-  const [stockThreshold, setStockThreshold] = useState(2)
+  const [stockThreshold, setStockThreshold] = useState(1)
   const [forecast, setForecast] = useState<Forecast | null>(null)
   const [weather, setWeather] = useState<Weather | null>(null)
   const [showActual, setShowActual] = useState(false)

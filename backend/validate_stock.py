@@ -24,7 +24,7 @@ import pandas as pd
 from app import kma, live
 from app.projection import HOURS, project_stock, window_start
 
-RETURN_IN_TIME, STOCK_THRESHOLD = 0.7, 2.0   # app/main.py 와 같은 값
+RETURN_IN_TIME, STOCK_THRESHOLD = 0.7, 1.0   # app/main.py 와 같은 값
 
 
 def load_snapshots() -> pd.DataFrame:
@@ -108,10 +108,10 @@ def main() -> None:
             lost = p.pred_rentals * empty_frac                # 놓친 대여 추정
             empty30 = (inside == 0).sum() * 10 >= 30
             rules = {
-                "재고 반영 (지금 앱: 대여−재고−0.7×반납 ≥ 2)": p.pred_rentals - proj - RETURN_IN_TIME * p.pred_returns >= STOCK_THRESHOLD,
+                "재고 반영 (지금 앱: 대여−재고−0.7×반납 ≥ 1)": p.pred_rentals - proj - RETURN_IN_TIME * p.pred_returns >= STOCK_THRESHOLD,
                 "  ├ 반납 비율 0.5": p.pred_rentals - proj - 0.5 * p.pred_returns >= STOCK_THRESHOLD,
                 "  ├ 반납 비율 1.0": p.pred_rentals - proj - 1.0 * p.pred_returns >= STOCK_THRESHOLD,
-                "  ├ 기준 1대": p.pred_rentals - proj - RETURN_IN_TIME * p.pred_returns >= 1,
+                "  ├ 기준 2대 (12/8 전)": p.pred_rentals - proj - RETURN_IN_TIME * p.pred_returns >= 2,
                 "  └ 기준 3대": p.pred_rentals - proj - RETURN_IN_TIME * p.pred_returns >= 3,
                 "흐름만 (순유출 ≥ 4, 재고 모를 때)": p.pred_net >= 4,
                 "단순: 예상 재고 ≤ 1 이고 예측 대여 ≥ 2": (proj <= 1) & (p.pred_rentals >= 2),

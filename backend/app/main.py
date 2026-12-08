@@ -302,8 +302,9 @@ def report(
 # 실시간 재고가 있을 때 '모자랄 곳': 빌려감 − 재고 − RETURN_IN_TIME × 반납 ≥ 기준.
 # 반납이 모두 제때 오지는 않는다(빌리려는 사람이 먼저 오면 못 빌림). 10월 재생으로 실제 못 빌린 대여 합계와
 # 가장 잘 맞는 비율이 0.7 (docs/experiments.md). 남을 곳 = 그 반대로 SPARE_MIN 대 이상 여유.
-# 기본 기준 2대: 1대로 하면 평일 낮에 300곳 넘게 떠서 손쓸 곳을 고르기 어렵다 (12/4 금 낮 1대 334곳 / 2대 151곳)
-RETURN_IN_TIME, STOCK_THRESHOLD, SPARE_MIN = 0.7, 2.0, 5.0
+# 기본 기준 1대: 12/4~12/8 실제 재고로 확인 (validate_stock.py). 평일 시작 1시간 전 기준으로 2대보다
+# 적중률이 높고(83% vs 77%) 놓친 대여를 두 배로 잡는다(42% vs 21%). 곳이 많아져도 목록은 모자란 순으로 정렬된다.
+RETURN_IN_TIME, STOCK_THRESHOLD, SPARE_MIN = 0.7, 1.0, 5.0
 LIVE_STOCK_DESC = "live: 타슈 실시간 재고 (기본, 키가 있을 때) / estimated: 과거 기록으로 추정 / uniform: 모두 같게"
 LiveWindow = Literal["am", "day", "pm"]
 LiveSource = Literal["ai_safe", "ai"]
@@ -380,7 +381,7 @@ def stock_meta() -> dict:
 def live_forecast(
     date: str = Query(..., description="예측할 날짜 (YYYY-MM-DD, 예보가 있는 날)"),
     window: LiveWindow = Query("am"),
-    threshold: float | None = Query(None, gt=0, description="생략하면 live 재고는 2대, 그 외 RISK_THRESHOLD"),
+    threshold: float | None = Query(None, gt=0, description="생략하면 live 재고는 1대, 그 외 RISK_THRESHOLD"),
     stock: LiveStockMode | None = Query(None, description=LIVE_STOCK_DESC),
 ) -> schemas.Forecast:
     d, sel = live_slot(date, window)
