@@ -75,7 +75,7 @@ function card(slide, x, y, w, h, fill = C.background2) {
     fontSize: 20, color: "CED4DA", margin: 0, isTextBox: true });
   s.addText("우송대학교 [학과] [이름]\n지도교수 왕중민", { x: 0.7, y: 5.4, w: 6.0, h: 0.9,
     fontSize: 16, color: "CED4DA", margin: 0, isTextBox: true });
-  photoSlot(s, 7.6, 1.0, 5.1, 5.5, "트럭 경로가 그려진 실시간 지도 캡처\n(③ 트럭 추천 경로 탭, 지도 부분만)", true);
+  photoSlot(s, 7.1, 2.65, 5.6, 2.2, "트럭 경로가 그려진 실시간 지도 캡처\n(③ 트럭 추천 경로 탭, 지도 부분만)", true);
   s.addNotes("타슈 자전거가 모자랄 곳을 미리 예측하고, 재배치 트럭 경로까지 추천하는 서비스를 소개하겠습니다. (15초)");
 }
 
@@ -209,7 +209,7 @@ function card(slide, x, y, w, h, fill = C.background2) {
   s.addText("트럭 26% ↓", { x: 0.6, y: 5.15, w: 6.4, h: 0.9, fontSize: 44, bold: true, color: C.accent1, margin: 0, isTextBox: true });
   s.addText("'항상 3대'와 같은 효과를 더 적은 트럭으로 (출근 시간대)", { x: 0.6, y: 6.05, w: 6.4, h: 0.4,
     fontSize: 14, color: C.accent5, margin: 0, isTextBox: true });
-  photoSlot(s, 7.4, 1.5, 5.3, 5.0, "③ 트럭 추천 경로 탭의\n'트럭 몇 대' 그래프 캡처\n(추천 대수가 표시된 상태)");
+  photoSlot(s, 7.4, 2.85, 5.3, 2.25, "③ 트럭 추천 경로 탭의\n'트럭 몇 대' 그래프 캡처\n(추천 대수가 표시된 상태)");
   s.addNotes("지금 재고에 시간대 시작 전까지 빠져나갈 자전거를 더해 예상 재고를 구하고, 빌려 갈 수가 예상 재고와 제때 올 반납보다 1대 이상 많으면 모자랄 곳으로 봅니다. 반납은 70%만 제때 온다고 봤습니다. 트럭은 1대씩 늘려 보다가 더 살리는 양이 트럭 한 대 몫의 절반 아래로 떨어지면 멈춥니다. 그 결과 항상 3대를 보내는 것과 같은 효과를 트럭 26% 적게 냅니다. (45초)");
 }
 
@@ -217,22 +217,20 @@ function card(slide, x, y, w, h, fill = C.background2) {
 {
   const s = pres.addSlide({ masterName: "CONTENT" });
   s.addText("실제 도로 위 경로, 같은 곳 작업은 묶어서", { placeholder: "title" });
-  photoSlot(s, 0.6, 1.5, 7.0, 5.1, "지도 번호를 눌러 트럭 하나만 진하게 한\n경로 지도 확대 캡처\n(동그라미·네모·점선이 보이게)");
-  const lx = 8.1;
-  // 싣는 곳: 흰 동그라미
-  s.addShape(pres.shapes.OVAL, { x: lx, y: 1.65, w: 0.5, h: 0.5, fill: { color: C.background1 }, line: { color: C.accent4, width: 2.5 } });
-  s.addText("3", { x: lx, y: 1.65, w: 0.5, h: 0.5, align: "center", valign: "middle", margin: 0, fontSize: 14, bold: true, color: C.accent4, isTextBox: true });
-  s.addText("싣는 곳", { x: lx + 0.75, y: 1.65, w: 3.8, h: 0.5, fontSize: 18, color: C.text1, margin: 0, valign: "middle", isTextBox: true });
-  // 내리는 곳: 색 네모
-  s.addShape(pres.shapes.RECTANGLE, { x: lx, y: 2.45, w: 0.5, h: 0.5, fill: { color: C.accent4 }, line: { color: C.accent4 } });
-  s.addText("3", { x: lx, y: 2.45, w: 0.5, h: 0.5, align: "center", valign: "middle", margin: 0, fontSize: 14, bold: true, color: C.background1, isTextBox: true });
-  s.addText("내리는 곳 (같은 번호끼리 짝)", { x: lx + 0.75, y: 2.45, w: 3.8, h: 0.5, fontSize: 18, color: C.text1, margin: 0, valign: "middle", isTextBox: true });
-  // 빈 차 이동: 점선
-  s.addShape(pres.shapes.LINE, { x: lx, y: 3.5, w: 0.5, h: 0, line: { color: C.accent4, width: 3, dashType: "dash" } });
-  s.addText("빈 차로 이동", { x: lx + 0.75, y: 3.25, w: 3.8, h: 0.5, fontSize: 18, color: C.text1, margin: 0, valign: "middle", isTextBox: true });
-  s.addText("이동 거리 30% ↓", { x: lx, y: 4.3, w: 4.6, h: 0.9, fontSize: 40, bold: true, color: C.accent1, margin: 0, isTextBox: true });
-  s.addText("정차 횟수 25% ↓ · 옮기는 자전거 수는 그대로", { x: lx, y: 5.2, w: 4.6, h: 0.4, fontSize: 15, color: C.text1, margin: 0, isTextBox: true });
-  s.addText("OSRM 길찾기 (OpenStreetMap 대전 지도)", { x: lx, y: 6.15, w: 4.6, h: 0.35, fontSize: 12, color: C.accent5, margin: 0, isTextBox: true });
+  photoSlot(s, 0.6, 1.45, 12.1, 4.2, "지도 번호를 눌러 트럭 하나만 진하게 한\n경로 지도 확대 캡처\n(동그라미·네모·점선이 보이게)");
+  const ly = 5.95;
+  // 싣는 곳: 흰 동그라미 / 내리는 곳: 색 네모 / 빈 차 이동: 점선
+  s.addShape(pres.shapes.OVAL, { x: 0.6, y: ly, w: 0.45, h: 0.45, fill: { color: C.background1 }, line: { color: C.accent4, width: 2.5 } });
+  s.addText("3", { x: 0.6, y: ly, w: 0.45, h: 0.45, align: "center", valign: "middle", margin: 0, fontSize: 13, bold: true, color: C.accent4, isTextBox: true });
+  s.addText("싣는 곳", { x: 1.2, y: ly, w: 1.3, h: 0.45, fontSize: 16, color: C.text1, margin: 0, valign: "middle", isTextBox: true });
+  s.addShape(pres.shapes.RECTANGLE, { x: 2.55, y: ly, w: 0.45, h: 0.45, fill: { color: C.accent4 }, line: { color: C.accent4 } });
+  s.addText("3", { x: 2.55, y: ly, w: 0.45, h: 0.45, align: "center", valign: "middle", margin: 0, fontSize: 13, bold: true, color: C.background1, isTextBox: true });
+  s.addText("내리는 곳 (같은 번호끼리 짝)", { x: 3.15, y: ly, w: 3.2, h: 0.45, fontSize: 16, color: C.text1, margin: 0, valign: "middle", isTextBox: true });
+  s.addShape(pres.shapes.LINE, { x: 6.45, y: ly + 0.225, w: 0.45, h: 0, line: { color: C.accent4, width: 3, dashType: "dash" } });
+  s.addText("빈 차로 이동", { x: 7.05, y: ly, w: 1.6, h: 0.45, fontSize: 16, color: C.text1, margin: 0, valign: "middle", isTextBox: true });
+  s.addText("이동 거리 30% ↓", { x: 8.9, y: 5.75, w: 3.8, h: 0.6, fontSize: 30, bold: true, color: C.accent1, margin: 0, isTextBox: true });
+  s.addText("정차 횟수 25% ↓ · 옮기는 자전거 수는 그대로", { x: 8.9, y: 6.35, w: 3.8, h: 0.35, fontSize: 12, color: C.text1, margin: 0, isTextBox: true });
+  s.addText("OSRM 길찾기 (OpenStreetMap 대전 지도)", { x: 0.6, y: 6.55, w: 5.0, h: 0.3, fontSize: 11, color: C.accent5, margin: 0, isTextBox: true });
   s.addNotes("OSRM 길찾기로 실제 도로를 따라 경로와 운전 시간을 계산합니다. 동그라미는 싣는 곳, 네모는 내리는 곳이고 같은 번호끼리 짝입니다. 점선은 빈 차로 다음 싣는 곳에 가는 길입니다. 같은 곳에 내리는 작업은 한 트럭이 묶어서 처리해서, 옮기는 자전거 수는 그대로 두고 이동 거리를 30% 줄였습니다. (30초)");
 }
 
