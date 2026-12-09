@@ -126,8 +126,23 @@ function card(slide, x, y, w, h, fill = C.background2) {
     if (i < 3) s.addShape(pres.shapes.RIGHT_ARROW, { x: x + cw + 0.08, y: 3.35, w: 0.27, h: 0.4,
       fill: { color: C.accent5 }, line: { color: C.accent5 } });
   });
-  s.addText("웹으로 배포되어 운영 담당자가 아침에 열어 바로 쓸 수 있습니다", { x: 0.6, y: 5.4, w: 12.1, h: 0.5,
-    fontSize: 18, color: C.text1, margin: 0, isTextBox: true });
+  s.addText("기술 구성", { x: 0.6, y: 5.0, w: 4, h: 0.35, fontSize: 14, bold: true, color: C.accent5, margin: 0, isTextBox: true });
+  const tech = [
+    ["데이터 수집", "GitHub Actions\n기상청 · 타슈 API"], ["예측", "LightGBM"], ["경로", "OSRM\nOpenStreetMap"],
+    ["화면", "React"], ["서버", "FastAPI"], ["배포", "AWS EC2 · Docker"],
+  ];
+  const tw = 1.8, tg = 0.26;
+  tech.forEach(([head, sub], i) => {
+    const x = 0.6 + i * (tw + tg);
+    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 5.4, w: tw, h: 1.2, rectRadius: 0.12, objectName: "기술 " + head,
+      fill: { color: C.background2 }, line: { color: C.background2 } });
+    s.addText([
+      { text: head, options: { fontSize: 14, bold: true, color: C.accent1, breakLine: true } },
+      { text: sub, options: { fontSize: 12, color: C.text1 } },
+    ], { x, y: 5.4, w: tw, h: 1.2, align: "center", valign: "middle", margin: 4, isTextBox: true });
+    if (i < 5) s.addShape(pres.shapes.RIGHT_ARROW, { x: x + tw + 0.06, y: 5.88, w: 0.14, h: 0.24,
+      fill: { color: C.accent5 }, line: { color: C.accent5 } });
+  });
   s.addNotes("운영 담당자가 아침에 한 화면을 열면 네 가지가 한 번에 나옵니다. 어디가 모자랄지, 트럭이 몇 대 필요한지, 어떤 경로로 가면 되는지입니다. 웹으로 배포되어 지금 바로 쓸 수 있습니다. (35초)");
 }
 
